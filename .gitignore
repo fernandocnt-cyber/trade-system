@@ -1,0 +1,15 @@
+# segredos
+.env
+*.env.local
+.env.local
+scripts/.env
+# dados gerados
+scripts/saida/
+__pycache__/
+*.pyc
+# portal
+portal/node_modules/
+portal/.next/
+portal/.vercel/
+portal/next-env.d.ts
+*.tsbuildinfo

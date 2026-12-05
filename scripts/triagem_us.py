@@ -1,0 +1,888 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+triagem_us.py — rotina pós-mercado do Trade System (mercado americano).
+
+Baixa o universo de ações listadas (Nasdaq/NYSE/AMEX), filtra por preço,
+valor de mercado e liquidez, calcula as métricas do Trend Template, força
+relativa (RS) e volatilidade, busca fundamentos e a cadeia de opções das
+ações aprovadas e grava tudo no banco do portal (Supabase/Postgres).
+As regras (TT 8/8, nota SEPA, liquidez de opções, candidatas) são aplicadas
+por views no banco, com os parâmetros editáveis no portal.
+
+Uso:
+    python triagem_us.py                 # rotina completa
+    python triagem_us.py --max 150       # teste com as 150 maiores por market cap
+    python triagem_us.py --dry-run       # não grava no banco; salva CSVs em ./saida
+    python triagem_us.py --demo          # dados sintéticos (sem internet)
+    python triagem_us.py --skip-fund --skip-opcoes
+
+Conexão: variável DATABASE_URL no arquivo .env (connection string do Supabase,
+modo "Session pooler"). Nunca compartilhe esse arquivo.
+
+Fontes: Nasdaq screener (universo, setor, market cap), Yahoo Finance via
+yfinance (preços, datas de balanço, DRE trimestral, estimativas quando
+disponíveis), Nasdaq option chain (opções; fallback yfinance).
+"""
+import argparse
+import datetime as dt
+import math
+import os
+import random
+import re
+import sys
+import time
+import warnings
+
+warnings.filterwarnings("ignore")
+
+# ----------------------------------------------------------------------------
+# Colunas internas (nomes de trabalho; mapeadas para as colunas do banco)
+# ----------------------------------------------------------------------------
+MAX_UNIVERSO = 4000
+
+COLS_PRECOS = [
+    "Ticker", "Nome", "Setor", "Industria", "MarketCap_M", "Data", "Fech",
+    "MM50", "MM150", "MM200", "MM200_22d", "MM200_84d", "Max52s", "Min52s",
+    "VolMed50", "VolHoje", "ADV_M", "Ret3m", "Ret6m", "Ret9m", "Ret12m",
+    "RS_bruto", "RS_pct", "HV20", "ATR14_pct", "UpDownVol50",
+    "TT_script", "Fund_buscado", "Opc_buscado",
+]
+COLS_FUND = [
+    "Ticker", "UltBalanco", "ProxBalanco",
+    "EPS_Q0", "EPS_Q1", "EPS_Q2", "EPS_Q3", "EPS_Q4", "EPS_Q5", "EPS_Q6", "EPS_Q7",
+    "EPSg_Q0", "EPSg_Q1", "EPSg_Q2", "EPSg_Q3", "Turnaround",
+    "Surpresa_Q0", "Surpresa_Q1",
+    "Rec_Q0_M", "Rec_Q1_M", "Rec_Q4_M", "Rec_Q5_M", "Recg_Q0", "Recg_Q1",
+    "MargBruta_Q0", "MargBruta_Q1", "MargBruta_Q4",
+    "MargLiq_Q0", "MargLiq_Q1", "MargLiq_Q4",
+    "EstRev_0y_30d", "EstRev_1y_30d", "PE_trailing", "Obs",
+]
+COLS_OPC = [
+    "Ticker", "Fonte", "Spot", "Vencimento", "DTE", "DTE_na_faixa",
+    "ATM_strike", "ATM_bid", "ATM_ask", "ATM_mid", "ATM_spread_pct", "ATM_OI", "ATM_vol", "ATM_IV",
+    "ITM_strike", "ITM_bid", "ITM_ask", "ITM_mid", "ITM_spread_pct", "ITM_OI", "ITM_vol", "ITM_IV",
+    "ITM_delta", "ITM_gamma", "ITM_theta_dia",
+    "OI_calls_venc", "Vol_calls_venc", "HV20", "IV_HV", "Obs",
+]
+COLS_HIST_IV = ["Data", "Ticker", "ATM_IV", "HV20", "Vencimento"]
+COLS_MERC = ["Chave", "Valor"]
+
+# Parâmetros: lidos da tabela params; estes padrões valem sem conexão
+PARAM_DEFAULTS = {
+    "PrecoMin": 10.0, "ADVMin_M": 20.0, "MCapMin_M": 300.0,
+    "TT_MM200_DiasMin": 22, "TT_MM200_DiasPref": 84,
+    "TT_AcimaMin52s": 0.30, "TT_AbaixoMax52s": 0.25,
+    "RS_Min": 90, "RS_Alvo": 97, "RS_MinBusca": 80, "MaxBusca": 400,
+    "Opt_DTEMin": 60, "Opt_DTEMax": 120, "Opt_DeltaAlvo": 0.70,
+    "TaxaLivreRisco": 0.04,
+}
+
+INDICES = ["SPY", "QQQ", "IWM"]
+
+# ----------------------------------------------------------------------------
+# Utilidades
+# ----------------------------------------------------------------------------
+def log(msg):
+    print(time.strftime("%H:%M:%S"), msg, flush=True)
+
+
+def to_float(x):
+    if x is None:
+        return None
+    if isinstance(x, (int, float)):
+        if isinstance(x, float) and math.isnan(x):
+            return None
+        return float(x)
+    s = str(x).strip().replace("$", "").replace(",", "").replace("%", "")
+    if s in ("", "--", "N/A", "NA", "nan", "None"):
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def nz(x, nd=4):
+    """Arredonda ou devolve None."""
+    if x is None:
+        return None
+    try:
+        if isinstance(x, float) and (math.isnan(x) or math.isinf(x)):
+            return None
+        return round(float(x), nd)
+    except (TypeError, ValueError):
+        return None
+
+
+def read_params(conn):
+    """Lê a tabela params do banco (sem conexão: usa os padrões)."""
+    p = dict(PARAM_DEFAULTS)
+    if conn is None:
+        return p
+    with conn.cursor() as cur:
+        cur.execute("select key, value from public.params")
+        for k, v in cur.fetchall():
+            p[k] = float(v)
+    return p
+
+
+# ----------------------------------------------------------------------------
+# Black-Scholes (para delta/gama/theta e IV a partir do mid)
+# ----------------------------------------------------------------------------
+def _ncdf(x):
+    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+
+
+def _npdf(x):
+    return math.exp(-0.5 * x * x) / math.sqrt(2.0 * math.pi)
+
+
+def bs_call(S, K, T, r, sigma):
+    if T <= 0 or sigma <= 0 or S <= 0 or K <= 0:
+        return max(S - K, 0.0), 1.0 if S > K else 0.0, 0.0, 0.0
+    d1 = (math.log(S / K) + (r + 0.5 * sigma ** 2) * T) / (sigma * math.sqrt(T))
+    d2 = d1 - sigma * math.sqrt(T)
+    price = S * _ncdf(d1) - K * math.exp(-r * T) * _ncdf(d2)
+    delta = _ncdf(d1)
+    gamma = _npdf(d1) / (S * sigma * math.sqrt(T))
+    theta_ano = (-S * _npdf(d1) * sigma / (2 * math.sqrt(T))
+                 - r * K * math.exp(-r * T) * _ncdf(d2))
+    return price, delta, gamma, theta_ano / 365.0  # theta por dia (negativo)
+
+
+def implied_vol_call(price, S, K, T, r):
+    """IV por bisseção; None se o preço estiver fora dos limites de não-arbitragem."""
+    if price is None or T <= 0 or S <= 0 or K <= 0:
+        return None
+    intrinsic = max(S - K * math.exp(-r * T), 0.0)
+    if price <= intrinsic + 1e-6 or price >= S:
+        return None
+    lo, hi = 0.01, 5.0
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        p = bs_call(S, K, T, r, mid)[0]
+        if p > price:
+            hi = mid
+        else:
+            lo = mid
+        if hi - lo < 1e-5:
+            break
+    return 0.5 * (lo + hi)
+
+
+# ----------------------------------------------------------------------------
+# 1) Universo — Nasdaq screener
+# ----------------------------------------------------------------------------
+NASDAQ_SCREENER = ("https://api.nasdaq.com/api/screener/stocks"
+                   "?tableonly=true&limit=10000&download=true")
+HDR = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+       "Accept": "application/json, text/plain, */*",
+       "Accept-Language": "en-US,en;q=0.9"}
+
+EXCLUIR_NOME = re.compile(
+    r"warrant|preferred|depositary|\bunits?\b|\brights?\b|\bnotes?\b|debenture|"
+    r"trust preferred|acquisition corp|acquisition co\b|spac\b", re.I)
+
+
+def fetch_universo_nasdaq(params, manual_csv=None):
+    import requests
+    import pandas as pd
+    if manual_csv and os.path.exists(manual_csv):
+        log(f"Universo lido de {manual_csv}")
+        df = pd.read_csv(manual_csv)
+    else:
+        r = requests.get(NASDAQ_SCREENER, headers=HDR, timeout=90)
+        r.raise_for_status()
+        rows = r.json()["data"]["rows"]
+        df = pd.DataFrame(rows)
+        log(f"Nasdaq screener: {len(df)} símbolos")
+    df["symbol"] = df["symbol"].astype(str).str.strip()
+    df["price"] = df["lastsale"].map(to_float)
+    df["mcap"] = df["marketCap"].map(to_float)
+    df["vol"] = df["volume"].map(to_float)
+    n0 = len(df)
+    ok_sym = df["symbol"].str.match(r"^[A-Z]{1,5}$")
+    ok_name = ~df["name"].fillna("").str.contains(EXCLUIR_NOME)
+    df = df[ok_sym & ok_name].copy()
+    df = df[(df["price"].fillna(0) >= float(params["PrecoMin"]))
+            & (df["mcap"].fillna(0) >= float(params["MCapMin_M"]) * 1e6)]
+    df = df.drop_duplicates("symbol").reset_index(drop=True)
+    log(f"Após filtros de símbolo/preço/market cap: {len(df)} (de {n0})")
+    return df[["symbol", "name", "sector", "industry", "mcap", "price", "vol"]]
+
+
+# ----------------------------------------------------------------------------
+# 2) Preços e métricas
+# ----------------------------------------------------------------------------
+def download_precos(tickers, period="2y", batch=250):
+    import yfinance as yf
+    import pandas as pd
+    frames = {}
+    for i in range(0, len(tickers), batch):
+        chunk = tickers[i:i + batch]
+        for attempt in range(3):
+            try:
+                df = yf.download(chunk, period=period, interval="1d", group_by="ticker",
+                                 auto_adjust=False, progress=False, threads=True)
+                break
+            except Exception as e:
+                log(f"  retry download lote {i} ({e})")
+                time.sleep(5 * (attempt + 1))
+                df = None
+        if df is None or df.empty:
+            continue
+        if len(chunk) == 1:
+            frames[chunk[0]] = df
+        else:
+            for t in chunk:
+                if t in df.columns.get_level_values(0):
+                    sub = df[t].dropna(how="all")
+                    if len(sub) > 0:
+                        frames[t] = sub
+        log(f"  preços: {min(i + batch, len(tickers))}/{len(tickers)}")
+    return frames
+
+
+def metricas(t, df, params):
+    """Calcula as métricas de uma ação a partir do histórico diário."""
+    import numpy as np
+    df = df.dropna(subset=["Close"])
+    if len(df) < 260:
+        return None
+    c = df["Close"].astype(float)
+    h = df["High"].astype(float)
+    l = df["Low"].astype(float)
+    v = df["Volume"].astype(float).fillna(0)
+    n = len(c)
+    close = float(c.iloc[-1])
+    sma = lambda k: float(c.iloc[-k:].mean()) if n >= k else None
+    sma_ago = lambda k, d: float(c.iloc[-(k + d):-d].mean()) if n >= k + d else None
+    ret = lambda d: float(close / c.iloc[-1 - d] - 1) if n > d else None
+    hi52 = float(h.iloc[-252:].max())
+    lo52 = float(l.iloc[-252:].min())
+    volmed50 = float(v.iloc[-50:].mean())
+    adv = float((c.iloc[-20:] * v.iloc[-20:]).mean()) / 1e6
+    lr = np.log(c / c.shift(1)).dropna()
+    hv20 = float(lr.iloc[-20:].std() * math.sqrt(252)) if len(lr) >= 20 else None
+    tr = np.maximum(h - l, np.maximum((h - c.shift(1)).abs(), (l - c.shift(1)).abs()))
+    atr14 = float(tr.iloc[-14:].mean() / close) if n >= 15 else None
+    # razão volume em dias de alta / dias de baixa (50 dias)
+    chg = c.diff().iloc[-50:]
+    v50 = v.iloc[-50:]
+    upv = float(v50[chg > 0].sum())
+    dnv = float(v50[chg < 0].sum())
+    udr = upv / dnv if dnv > 0 else None
+    r3, r6, r9, r12 = ret(63), ret(126), ret(189), ret(252)
+    rs_bruto = None
+    if None not in (r3, r6, r9, r12):
+        rs_bruto = 2 * r3 + r6 + r9 + r12
+    return {
+        "Ticker": t, "Data": df.index[-1].date(), "Fech": close,
+        "MM50": sma(50), "MM150": sma(150), "MM200": sma(200),
+        "MM200_22d": sma_ago(200, int(params["TT_MM200_DiasMin"])),
+        "MM200_84d": sma_ago(200, int(params["TT_MM200_DiasPref"])),
+        "Max52s": hi52, "Min52s": lo52, "VolMed50": volmed50, "VolHoje": float(v.iloc[-1]),
+        "ADV_M": adv, "Ret3m": r3, "Ret6m": r6, "Ret9m": r9, "Ret12m": r12,
+        "RS_bruto": rs_bruto, "HV20": hv20, "ATR14_pct": atr14, "UpDownVol50": udr,
+    }
+
+
+def trend_template(m, params):
+    try:
+        c1 = m["Fech"] > m["MM150"] and m["Fech"] > m["MM200"]
+        c2 = m["MM150"] > m["MM200"]
+        c3 = m["MM200"] > m["MM200_22d"]
+        c4 = m["MM50"] > m["MM150"] > m["MM200"]
+        c5 = m["Fech"] > m["MM50"]
+        c6 = m["Fech"] >= m["Min52s"] * (1 + float(params["TT_AcimaMin52s"]))
+        c7 = m["Fech"] >= m["Max52s"] * (1 - float(params["TT_AbaixoMax52s"]))
+        return bool(c1 and c2 and c3 and c4 and c5 and c6 and c7)
+    except TypeError:
+        return False
+
+
+# ----------------------------------------------------------------------------
+# 3) Fundamentos (yfinance)
+# ----------------------------------------------------------------------------
+def _yoy(a, b):
+    """Crescimento a/a; None se base <= 0 (turnaround tratado à parte)."""
+    if a is None or b is None or b <= 0:
+        return None
+    return a / b - 1
+
+
+def fundamentos(t, spot, r_retry=2):
+    import yfinance as yf
+    import pandas as pd
+    out = {"Ticker": t, "Obs": ""}
+    tk = yf.Ticker(t)
+    # --- datas de balanço e EPS reportado por trimestre
+    eps = []
+    nxt = None
+    last = None
+    for attempt in range(r_retry + 1):
+        try:
+            ed = tk.get_earnings_dates(limit=16)
+            if ed is not None and len(ed) > 0:
+                ed = ed.sort_index(ascending=False)
+                now = pd.Timestamp.now(tz=ed.index.tz) if ed.index.tz is not None else pd.Timestamp.now()
+                fut = ed[ed.index > now]
+                past = ed[ed.index <= now]
+                if len(fut) > 0:
+                    nxt = fut.index.min().date()
+                past = past.dropna(subset=["Reported EPS"])
+                if len(past) > 0:
+                    last = past.index.max().date()
+                    eps = [to_float(x) for x in past["Reported EPS"].tolist()]
+                    surp = [to_float(x) for x in past["Surprise(%)"].tolist()]
+                    out["Surpresa_Q0"] = (surp[0] / 100.0) if len(surp) > 0 and surp[0] is not None else None
+                    out["Surpresa_Q1"] = (surp[1] / 100.0) if len(surp) > 1 and surp[1] is not None else None
+            break
+        except Exception as e:
+            if attempt == r_retry:
+                out["Obs"] += f"earnings_dates: {str(e)[:60]}; "
+            time.sleep(2)
+    out["UltBalanco"] = last
+    out["ProxBalanco"] = nxt
+    for i in range(8):
+        out[f"EPS_Q{i}"] = eps[i] if i < len(eps) else None
+    turn = False
+    for i in range(4):
+        a = out.get(f"EPS_Q{i}")
+        b = out.get(f"EPS_Q{i+4}")
+        out[f"EPSg_Q{i}"] = _yoy(a, b)
+        if i == 0 and a is not None and b is not None and b <= 0 and a > 0:
+            turn = True
+    out["Turnaround"] = "S" if turn else "N"
+    if len(eps) >= 4 and spot and all(x is not None for x in eps[:4]) and sum(eps[:4]) > 0:
+        out["PE_trailing"] = spot / sum(eps[:4])
+    # --- DRE trimestral (receita, margens)
+    try:
+        q = tk.quarterly_income_stmt
+        if q is not None and not q.empty:
+            q = q.reindex(columns=sorted(q.columns, reverse=True))
+            def row(name):
+                if name in q.index:
+                    return [to_float(x) for x in q.loc[name].tolist()]
+                return []
+            rev = row("Total Revenue")
+            ni = row("Net Income")
+            gp = row("Gross Profit")
+            def g(lst, i):
+                return lst[i] if i < len(lst) else None
+            for i, lab in ((0, "Rec_Q0_M"), (1, "Rec_Q1_M"), (4, "Rec_Q4_M"), (5, "Rec_Q5_M")):
+                out[lab] = (g(rev, i) / 1e6) if g(rev, i) is not None else None
+            out["Recg_Q0"] = _yoy(g(rev, 0), g(rev, 4))
+            out["Recg_Q1"] = _yoy(g(rev, 1), g(rev, 5))
+            def marg(num, i):
+                a, b = g(num, i), g(rev, i)
+                return (a / b) if (a is not None and b not in (None, 0)) else None
+            out["MargBruta_Q0"] = marg(gp, 0)
+            out["MargBruta_Q1"] = marg(gp, 1)
+            out["MargBruta_Q4"] = marg(gp, 4)
+            out["MargLiq_Q0"] = marg(ni, 0)
+            out["MargLiq_Q1"] = marg(ni, 1)
+            out["MargLiq_Q4"] = marg(ni, 4)
+    except Exception as e:
+        out["Obs"] += f"DRE: {str(e)[:60]}; "
+    # --- revisão de estimativas (exige crumb do Yahoo; pode falhar)
+    try:
+        et = tk.eps_trend
+        if et is not None and not et.empty and "current" in et.columns and "30daysAgo" in et.columns:
+            for idx, lab in (("0y", "EstRev_0y_30d"), ("+1y", "EstRev_1y_30d")):
+                if idx in et.index:
+                    cur, ago = to_float(et.loc[idx, "current"]), to_float(et.loc[idx, "30daysAgo"])
+                    out[lab] = _yoy(cur, ago) if (cur is not None and ago not in (None, 0)) else None
+    except Exception:
+        pass
+    return out
+
+
+# ----------------------------------------------------------------------------
+# 4) Opções — Nasdaq option chain (fallback yfinance)
+# ----------------------------------------------------------------------------
+MESES = {m: i for i, m in enumerate(
+    ["January", "February", "March", "April", "May", "June", "July", "August",
+     "September", "October", "November", "December"], 1)}
+
+
+def chain_nasdaq(t):
+    import requests
+    url = (f"https://api.nasdaq.com/api/quote/{t}/option-chain?assetclass=stocks"
+           "&fromdate=all&todate=undefined&excode=oprac&callput=call&money=all&type=all&limit=0")
+    r = requests.get(url, headers=HDR, timeout=25)
+    r.raise_for_status()
+    d = r.json().get("data") or {}
+    rows = (d.get("table") or {}).get("rows") or []
+    out = []  # (expiry date, strike, bid, ask, last, vol, oi)
+    cur = None
+    for row in rows:
+        grp = (row.get("expirygroup") or "").strip()
+        if grp:
+            m = re.match(r"([A-Za-z]+) (\d+), (\d{4})", grp)
+            if m:
+                cur = dt.date(int(m.group(3)), MESES.get(m.group(1), 1), int(m.group(2)))
+            continue
+        if cur is None:
+            continue
+        k = to_float(row.get("strike"))
+        if k is None:
+            continue
+        out.append((cur, k, to_float(row.get("c_Bid")), to_float(row.get("c_Ask")),
+                    to_float(row.get("c_Last")), to_float(row.get("c_Volume")) or 0.0,
+                    to_float(row.get("c_Openinterest")) or 0.0, None))
+    spot = None
+    m = re.search(r"\$([\d.,]+)", d.get("lastTrade") or "")
+    if m:
+        spot = to_float(m.group(1))
+    return out, spot
+
+
+def chain_yfinance(t):
+    import yfinance as yf
+    tk = yf.Ticker(t)
+    exps = tk.options
+    out = []
+    for e in exps:
+        try:
+            ch = tk.option_chain(e).calls
+        except Exception:
+            continue
+        ed = dt.date.fromisoformat(e)
+        for _, r in ch.iterrows():
+            out.append((ed, to_float(r.get("strike")), to_float(r.get("bid")), to_float(r.get("ask")),
+                        to_float(r.get("lastPrice")), to_float(r.get("volume")) or 0.0,
+                        to_float(r.get("openInterest")) or 0.0, to_float(r.get("impliedVolatility"))))
+    return out, None
+
+
+def analisa_opcoes(t, spot, hv20, params, hoje=None):
+    hoje = hoje or dt.date.today()
+    r = float(params["TaxaLivreRisco"])
+    dte_min, dte_max = int(params["Opt_DTEMin"]), int(params["Opt_DTEMax"])
+    delta_alvo = float(params["Opt_DeltaAlvo"])
+    out = {"Ticker": t, "HV20": hv20, "Obs": ""}
+    rows, fonte = [], None
+    try:
+        rows, sp = chain_nasdaq(t)
+        fonte = "nasdaq"
+        if spot is None:
+            spot = sp
+    except Exception as e:
+        out["Obs"] += f"nasdaq: {str(e)[:50]}; "
+    if not rows:
+        try:
+            rows, _ = chain_yfinance(t)
+            fonte = "yfinance"
+        except Exception as e:
+            out["Obs"] += f"yf: {str(e)[:50]}; "
+    out["Fonte"] = fonte
+    out["Spot"] = spot
+    if not rows or spot is None:
+        out["Obs"] += "sem cadeia; "
+        return out
+    # escolhe o vencimento: dentro da faixa de DTE, o de maior OI; senão o mais próximo >= 45 dias
+    by_exp = {}
+    for row in rows:
+        by_exp.setdefault(row[0], []).append(row)
+    cands = []
+    for ed, lst in by_exp.items():
+        dte = (ed - hoje).days
+        oi = sum(x[6] for x in lst)
+        vol = sum(x[5] for x in lst)
+        cands.append((ed, dte, oi, vol))
+    na_faixa = [c for c in cands if dte_min <= c[1] <= dte_max]
+    if na_faixa:
+        esc = max(na_faixa, key=lambda c: c[2])
+        out["DTE_na_faixa"] = "S"
+    else:
+        alt = [c for c in cands if c[1] >= 45]
+        if not alt:
+            out["Obs"] += "nenhum vencimento >= 45 dias; "
+            return out
+        esc = min(alt, key=lambda c: c[1])
+        out["DTE_na_faixa"] = "N"
+    ed, dte, oi_tot, vol_tot = esc
+    out.update({"Vencimento": ed, "DTE": dte, "OI_calls_venc": oi_tot, "Vol_calls_venc": vol_tot})
+    T = max(dte, 1) / 365.0
+    lst = sorted(by_exp[ed], key=lambda x: x[1])
+    def quote(row):
+        _, k, bid, ask, last, vol, oi, iv_src = row
+        mid = None
+        if bid is not None and ask is not None and ask > 0:
+            mid = 0.5 * (bid + ask)
+        elif last:
+            mid = last
+        spread = (ask - bid) / mid if (bid is not None and ask is not None and mid) else None
+        iv = iv_src if iv_src else implied_vol_call(mid, spot, k, T, r)
+        return k, bid, ask, mid, spread, oi, vol, iv
+    # ATM
+    atm = min(lst, key=lambda x: abs(x[1] - spot))
+    k, bid, ask, mid, spread, oi, vol, iv = quote(atm)
+    out.update({"ATM_strike": k, "ATM_bid": bid, "ATM_ask": ask, "ATM_mid": mid, "ATM_spread_pct": spread,
+                "ATM_OI": oi, "ATM_vol": vol, "ATM_IV": iv})
+    if iv and hv20:
+        out["IV_HV"] = iv / hv20
+    # ITM com delta mais próximo do alvo (usa IV do próprio strike; se faltar, usa IV ATM)
+    best = None
+    for row in lst:
+        if row[1] > spot:  # só strikes abaixo do spot (ITM)
+            continue
+        k2, bid2, ask2, mid2, spread2, oi2, vol2, iv2 = quote(row)
+        iv_use = iv2 or iv
+        if not iv_use or mid2 is None:
+            continue
+        _, d, g, th = bs_call(spot, k2, T, r, iv_use)
+        score = abs(d - delta_alvo)
+        if best is None or score < best[0]:
+            best = (score, k2, bid2, ask2, mid2, spread2, oi2, vol2, iv_use, d, g, th)
+    if best:
+        _, k2, bid2, ask2, mid2, spread2, oi2, vol2, iv2, d, g, th = best
+        out.update({"ITM_strike": k2, "ITM_bid": bid2, "ITM_ask": ask2, "ITM_mid": mid2,
+                    "ITM_spread_pct": spread2, "ITM_OI": oi2, "ITM_vol": vol2, "ITM_IV": iv2,
+                    "ITM_delta": d, "ITM_gamma": g, "ITM_theta_dia": abs(th)})
+    else:
+        out["Obs"] += "sem strike ITM com cotação; "
+    return out
+
+
+# ----------------------------------------------------------------------------
+# 5) Modo demo (dados sintéticos)
+# ----------------------------------------------------------------------------
+def demo_data(params, n=150, seed=7):
+    import numpy as np
+    import pandas as pd
+    rnd = random.Random(seed)
+    nprnd = np.random.default_rng(seed)
+    setores = ["Technology", "Health Care", "Industrials", "Consumer Discretionary", "Finance", "Energy"]
+    frames, uni = {}, []
+    idx = pd.bdate_range(end=dt.date.today(), periods=520)
+    for i in range(n):
+        t = f"DEMO{i:03d}"
+        drift = rnd.uniform(-0.0005, 0.0025)
+        vol = rnd.uniform(0.015, 0.045)
+        r = nprnd.normal(drift, vol, len(idx))
+        price = 20 * np.exp(np.cumsum(r)) * rnd.uniform(0.5, 8)
+        high = price * (1 + np.abs(nprnd.normal(0, 0.01, len(idx))))
+        low = price * (1 - np.abs(nprnd.normal(0, 0.01, len(idx))))
+        volu = nprnd.integers(200_000, 5_000_000, len(idx)).astype(float)
+        df = pd.DataFrame({"Open": price, "High": high, "Low": low, "Close": price,
+                           "Adj Close": price, "Volume": volu}, index=idx)
+        frames[t] = df
+        uni.append({"symbol": t, "name": f"Demo Company {i}", "sector": rnd.choice(setores),
+                    "industry": "Demo", "mcap": rnd.uniform(3e8, 5e11), "price": price[-1], "vol": volu[-1]})
+    for t in INDICES:
+        r = nprnd.normal(0.0004, 0.01, len(idx))
+        price = 400 * np.exp(np.cumsum(r))
+        frames[t] = pd.DataFrame({"Open": price, "High": price * 1.005, "Low": price * 0.995, "Close": price,
+                                  "Adj Close": price, "Volume": 5e7}, index=idx)
+    return pd.DataFrame(uni), frames
+
+
+def demo_fund(t, spot, rnd):
+    base = rnd.uniform(0.2, 2.0)
+    g = [rnd.uniform(-0.2, 0.9) for _ in range(4)]
+    eps = [None] * 8
+    for i in range(4):
+        eps[i + 4] = base * (1 + rnd.uniform(-0.1, 0.1))
+        eps[i] = eps[i + 4] * (1 + g[i])
+    out = {"Ticker": t, "UltBalanco": dt.date.today() - dt.timedelta(days=rnd.randint(5, 80)),
+           "ProxBalanco": dt.date.today() + dt.timedelta(days=rnd.randint(3, 90)), "Obs": "demo"}
+    for i in range(8):
+        out[f"EPS_Q{i}"] = eps[i]
+    for i in range(4):
+        out[f"EPSg_Q{i}"] = _yoy(eps[i], eps[i + 4])
+    out["Turnaround"] = "N"
+    out["Surpresa_Q0"] = rnd.uniform(-0.1, 0.2)
+    out["Surpresa_Q1"] = rnd.uniform(-0.1, 0.2)
+    rev = rnd.uniform(200, 5000)
+    rg0, rg1 = rnd.uniform(-0.1, 0.6), rnd.uniform(-0.1, 0.6)
+    out.update({"Rec_Q0_M": rev * (1 + rg0), "Rec_Q1_M": rev * (1 + rg1), "Rec_Q4_M": rev, "Rec_Q5_M": rev,
+                "Recg_Q0": rg0, "Recg_Q1": rg1})
+    mb = rnd.uniform(0.3, 0.7)
+    ml = rnd.uniform(0.05, 0.3)
+    out.update({"MargBruta_Q0": mb + rnd.uniform(-0.03, 0.03), "MargBruta_Q1": mb, "MargBruta_Q4": mb,
+                "MargLiq_Q0": ml + rnd.uniform(-0.03, 0.03), "MargLiq_Q1": ml, "MargLiq_Q4": ml,
+                "EstRev_0y_30d": rnd.uniform(-0.05, 0.08), "EstRev_1y_30d": rnd.uniform(-0.05, 0.08),
+                "PE_trailing": spot / max(sum(x for x in eps[:4]), 0.01)})
+    return out
+
+
+def demo_opc(t, spot, hv20, params, rnd):
+    T = 90 / 365.0
+    iv = hv20 * rnd.uniform(0.9, 1.6)
+    out = {"Ticker": t, "Fonte": "demo", "Spot": spot, "Vencimento": dt.date.today() + dt.timedelta(days=90),
+           "DTE": 90, "DTE_na_faixa": "S", "HV20": hv20, "IV_HV": iv / hv20, "Obs": "demo"}
+    k_atm = round(spot)
+    p, d, g, th = bs_call(spot, k_atm, T, 0.04, iv)
+    sp = rnd.uniform(0.01, 0.12)
+    out.update({"ATM_strike": k_atm, "ATM_mid": p, "ATM_bid": p * (1 - sp / 2), "ATM_ask": p * (1 + sp / 2),
+                "ATM_spread_pct": sp, "ATM_OI": rnd.randint(50, 5000), "ATM_vol": rnd.randint(0, 800), "ATM_IV": iv})
+    k_itm = round(spot * 0.92)
+    p, d, g, th = bs_call(spot, k_itm, T, 0.04, iv)
+    sp = rnd.uniform(0.01, 0.12)
+    out.update({"ITM_strike": k_itm, "ITM_mid": p, "ITM_bid": p * (1 - sp / 2), "ITM_ask": p * (1 + sp / 2),
+                "ITM_spread_pct": sp, "ITM_OI": rnd.randint(50, 5000), "ITM_vol": rnd.randint(0, 800), "ITM_IV": iv,
+                "ITM_delta": d, "ITM_gamma": g, "ITM_theta_dia": abs(th),
+                "OI_calls_venc": rnd.randint(500, 80000), "Vol_calls_venc": rnd.randint(100, 20000)})
+    return out
+
+
+# ----------------------------------------------------------------------------
+# 6) Gravação no banco
+# ----------------------------------------------------------------------------
+RENOMEIA = {"max52s": "max52", "min52s": "min52", "marketcap_m": "mcap_m", "updownvol50": "updown_vol50",
+            "ultbalanco": "ult_balanco", "proxbalanco": "prox_balanco"}
+DESCARTA = {"tt_script", "fund_buscado", "opc_buscado"}
+BOOLS = {"turnaround", "dte_na_faixa"}
+
+
+def para_db(row, cols):
+    """Converte um dicionário de trabalho em {coluna_do_banco: valor}."""
+    out = {}
+    for c in cols:
+        k = c.lower()
+        if k in DESCARTA:
+            continue
+        k = RENOMEIA.get(k, k)
+        v = row.get(c)
+        if k in BOOLS:
+            v = (v == "S") if isinstance(v, str) else (bool(v) if v is not None else None)
+        elif isinstance(v, float):
+            v = nz(v, 6)
+        if k == "rs_pct" and v is not None:
+            v = int(v)
+        out[k] = v
+    return out
+
+
+def upsert(cur, table, rows, key):
+    if not rows:
+        return
+    cols = list(rows[0].keys())
+    collist = ", ".join(cols)
+    ph = ", ".join(["%s"] * len(cols))
+    upd = ", ".join(f"{c} = excluded.{c}" for c in cols if c not in key)
+    sql = (f"insert into public.{table} ({collist}) values ({ph}) "
+           f"on conflict ({', '.join(key)}) do update set {upd}")
+    cur.executemany(sql, [tuple(r[c] for c in cols) for r in rows])
+
+
+def grava_banco(conn, run, precos, fund, opc, hist):
+    from psycopg.types.json import Jsonb
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute("insert into public.scan_runs (n_fonte, n_universo, n_buscados, mercado, obs) "
+                        "values (%s, %s, %s, %s, %s) returning id",
+                        (run["n_fonte"], run["n_universo"], run["n_buscados"], Jsonb(run["mercado"]), run.get("obs")))
+            run_id = cur.fetchone()[0]
+            for r in precos:
+                r["run_id"] = run_id
+            cur.execute("delete from public.precos")
+            upsert(cur, "precos", precos, ["ticker"])
+            upsert(cur, "fundamentos", fund, ["ticker"])
+            upsert(cur, "opcoes", opc, ["ticker"])
+            upsert(cur, "iv_hist", hist, ["data", "ticker"])
+            # mantém só 30 execuções no histórico de runs
+            cur.execute("delete from public.scan_runs where id not in "
+                        "(select id from public.scan_runs order by executed_at desc limit 30)")
+    return run_id
+
+
+def grava_csv(pasta, nome, rows):
+    import csv
+    os.makedirs(pasta, exist_ok=True)
+    caminho = os.path.join(pasta, f"{nome}.csv")
+    if not rows:
+        open(caminho, "w").close()
+        return caminho
+    with open(caminho, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+        w.writeheader()
+        w.writerows(rows)
+    return caminho
+
+
+def conecta(url):
+    import psycopg
+    return psycopg.connect(url, autocommit=True, prepare_threshold=None, connect_timeout=20)
+
+
+
+# ----------------------------------------------------------------------------
+# cache do dia (permite retomar uma execução interrompida)
+# ----------------------------------------------------------------------------
+CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saida", "cache_" + dt.date.today().isoformat())
+
+
+def cache_get(kind, t):
+    import json
+    p = os.path.join(CACHE_DIR, f"{kind}_{t}.json")
+    if not os.path.exists(p):
+        return None
+    try:
+        d = json.load(open(p, encoding="utf-8"))
+    except Exception:
+        return None
+    for k in ("UltBalanco", "ProxBalanco", "Vencimento"):
+        if isinstance(d.get(k), str):
+            try:
+                d[k] = dt.date.fromisoformat(d[k][:10])
+            except ValueError:
+                pass
+    return d
+
+
+def cache_put(kind, t, d):
+    import json
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    with open(os.path.join(CACHE_DIR, f"{kind}_{t}.json"), "w", encoding="utf-8") as fh:
+        json.dump(d, fh, default=str)
+
+# ----------------------------------------------------------------------------
+# main
+# ----------------------------------------------------------------------------
+def main():
+    ap = argparse.ArgumentParser(description="Triagem Minervini — mercado americano")
+    ap.add_argument("--demo", action="store_true", help="dados sintéticos, sem internet")
+    ap.add_argument("--max", type=int, default=0, help="limita o nº de tickers (teste)")
+    ap.add_argument("--skip-fund", action="store_true")
+    ap.add_argument("--skip-opcoes", action="store_true")
+    ap.add_argument("--dry-run", action="store_true", help="não grava no banco; salva CSVs em ./saida")
+    ap.add_argument("--db", default=None, help="connection string (padrão: DATABASE_URL do .env)")
+    ap.add_argument("--universo-csv", default="universo_manual.csv",
+                    help="CSV alternativo com colunas symbol,name,sector,industry,marketCap,lastsale,volume")
+    ap.add_argument("--pausa", type=float, default=0.35, help="pausa entre tickers (s) nas buscas por ticker")
+    args = ap.parse_args()
+
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
+    except ImportError:
+        pass
+    url = args.db or os.environ.get("DATABASE_URL")
+    if not args.dry_run and not url:
+        log("ERRO: defina DATABASE_URL no arquivo .env (ou use --dry-run).")
+        sys.exit(1)
+
+    t0 = time.time()
+    conn = None if args.dry_run else conecta(url)
+    params = read_params(conn)
+    log("Parâmetros: " + ", ".join(f"{k}={v:g}" if isinstance(v, (int, float)) else f"{k}={v}" for k, v in params.items()))
+    rnd = random.Random(1)
+
+    # ---------- universo + preços
+    if args.demo:
+        uni, frames = demo_data(params)
+        log(f"DEMO: {len(uni)} tickers sintéticos")
+    else:
+        csv_manual = args.universo_csv if os.path.exists(args.universo_csv) else None
+        uni = fetch_universo_nasdaq(params, manual_csv=csv_manual)
+        if args.max:
+            uni = uni.sort_values("mcap", ascending=False).head(args.max).reset_index(drop=True)
+            log(f"--max: usando {len(uni)} tickers (maiores por market cap)")
+        tickers = uni["symbol"].tolist()
+        log(f"Baixando preços de {len(tickers)} tickers + índices...")
+        frames = download_precos(tickers + INDICES)
+    meta = {r.symbol: r for r in uni.itertuples(index=False)}
+
+    # ---------- métricas
+    rows = []
+    for t, df in frames.items():
+        if t in INDICES:
+            continue
+        m = metricas(t, df, params)
+        if m is None or m["ADV_M"] is None or m["ADV_M"] < float(params["ADVMin_M"]):
+            continue
+        mt = meta.get(t)
+        m["Nome"] = getattr(mt, "name", "") if mt is not None else ""
+        m["Setor"] = getattr(mt, "sector", "") if mt is not None else ""
+        m["Industria"] = getattr(mt, "industry", "") if mt is not None else ""
+        mc = getattr(mt, "mcap", None) if mt is not None else None
+        m["MarketCap_M"] = (mc / 1e6) if mc else None
+        rows.append(m)
+    log(f"Universo após liquidez (ADV >= {params['ADVMin_M']:g} M): {len(rows)}")
+    if not rows:
+        log("Nada a gravar.")
+        sys.exit(0)
+    valid = sorted([r for r in rows if r["RS_bruto"] is not None], key=lambda r: r["RS_bruto"])
+    nv = len(valid)
+    for i, r in enumerate(valid):
+        r["RS_pct"] = max(1, min(99, int(round(99 * (i + 1) / nv))))
+    for r in rows:
+        r.setdefault("RS_pct", None)
+        r["TT_script"] = "S" if (trend_template(r, params) and (r["RS_pct"] or 0) >= float(params["RS_MinBusca"])) else "N"
+    rows.sort(key=lambda r: (-(r["RS_pct"] or 0), r["Ticker"]))
+    rows = rows[:MAX_UNIVERSO]
+    aprov = [r for r in rows if r["TT_script"] == "S"][: int(params["MaxBusca"])]
+    log(f"Trend Template 8/8 com RS >= {params['RS_MinBusca']:g}: {len(aprov)} (fundamentos e opções serão buscados)")
+
+    # ---------- fundamentos
+    fund_rows = []
+    if not args.skip_fund:
+        for i, r in enumerate(aprov, 1):
+            f = cache_get("fund", r["Ticker"]) if not args.demo else None
+            if f is None:
+                f = demo_fund(r["Ticker"], r["Fech"], rnd) if args.demo else fundamentos(r["Ticker"], r["Fech"])
+                cache_put("fund", r["Ticker"], f)
+                if not args.demo:
+                    time.sleep(args.pausa)
+            fund_rows.append(f)
+            if i % 25 == 0:
+                log(f"  fundamentos: {i}/{len(aprov)}")
+        log(f"Fundamentos: {len(fund_rows)}")
+
+    # ---------- opções
+    opc_rows = []
+    if not args.skip_opcoes:
+        for i, r in enumerate(aprov, 1):
+            o = cache_get("opc", r["Ticker"]) if not args.demo else None
+            if o is None:
+                if args.demo:
+                    o = demo_opc(r["Ticker"], r["Fech"], r["HV20"] or 0.3, params, rnd)
+                else:
+                    o = analisa_opcoes(r["Ticker"], r["Fech"], r["HV20"], params)
+                    time.sleep(args.pausa)
+                cache_put("opc", r["Ticker"], o)
+            opc_rows.append(o)
+            if i % 25 == 0:
+                log(f"  opções: {i}/{len(aprov)}")
+        log(f"Opções: {len(opc_rows)}")
+
+    # ---------- mercado
+    mercado = {"pct_tt7": (sum(1 for r in rows if trend_template(r, params)) / len(rows)) if rows else None}
+    for t in INDICES:
+        if t in frames:
+            m = metricas(t, frames[t], params)
+            if m:
+                mercado[t] = {k.lower(): nz(m[k], 4) for k in ("Fech", "MM50", "MM200", "Max52s", "Ret3m", "Ret12m")}
+    run = {"n_fonte": int(len(uni)), "n_universo": len(rows), "n_buscados": len(aprov), "mercado": mercado,
+           "obs": "demo" if args.demo else None}
+
+    buscados = {r["Ticker"] for r in aprov}
+    precos_db = [dict(para_db(r, COLS_PRECOS), buscado=(r["Ticker"] in buscados)) for r in rows]
+    fund_db = [para_db(f, COLS_FUND) for f in fund_rows]
+    opc_db = [para_db(o, COLS_OPC) for o in opc_rows]
+    hoje = dt.date.today()
+    hist_db = [{"data": hoje, "ticker": o["Ticker"], "atm_iv": nz(o.get("ATM_IV"), 4),
+                "hv20": nz(o.get("HV20"), 4), "vencimento": o.get("Vencimento")}
+               for o in opc_rows if o.get("ATM_IV")]
+
+    if args.dry_run:
+        pasta = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saida")
+        for nome, data in (("precos", precos_db), ("fundamentos", fund_db), ("opcoes", opc_db), ("iv_hist", hist_db)):
+            log(f"  CSV: {grava_csv(pasta, nome, data)} ({len(data)} linhas)")
+        import json as _json
+        with open(os.path.join(pasta, "run.json"), "w", encoding="utf-8") as fh:
+            _json.dump({k: run[k] for k in ("n_fonte", "n_universo", "n_buscados", "mercado")}, fh)
+        log(f"Mercado: {mercado}")
+    else:
+        run_id = grava_banco(conn, run, precos_db, fund_db, opc_db, hist_db)
+        conn.close()
+        log(f"Gravado no banco (execução #{run_id}).")
+    log(f"Tempo total: {time.time() - t0:.0f}s")
+
+
+if __name__ == "__main__":
+    main()

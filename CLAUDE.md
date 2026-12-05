@@ -1,0 +1,71 @@
+# Trade System — método Minervini adaptado a opções
+
+Projeto pessoal do Fernando: trade system completo baseado em Mark Minervini (SEPA, Trend Template, VCP,
+exposição progressiva), operando **opções** na Interactive Brokers (EUA) e na B3. Construído por etapas:
+ao fim de cada etapa, mostrar o resultado e **esperar o ok dele** antes de seguir.
+
+## Como trabalhar neste projeto
+
+- Responder sempre em **português do Brasil**.
+- Distinguir sempre o que é **regra de Minervini (M)**, **interpretação de terceiros (T)** e **adaptação nossa (A)**.
+  Nunca atribuir a Minervini um número que ele não deu. Referência: `docs/minervini-referencia.md`.
+- Dúvida que muda o resultado (critério técnico, premissa de cálculo, escopo, formato): perguntar antes, de forma
+  objetiva e com opções. Dúvida menor: seguir com a opção mais razoável e informar a premissa adotada.
+- Ao mexer em arquivos que ele editou, partir sempre da última versão salva — nunca sobrescrever com cópia antiga.
+- Mudança de regra → atualizar `docs/regras-do-sistema.md` e registrar em `docs/decisoes.md` (data + o que mudou + por quê).
+- Não fazer recomendação de investimento; o sistema executa as regras que ele aprovou.
+
+## Arquitetura
+
+```
+scripts/triagem_us.py  ──(pós-mercado, no PC dele)──►  Supabase (Postgres)  ◄──  portal/ (Next.js na Vercel)
+   universo Nasdaq + preços Yahoo                       tabelas de dados +           login único (dono),
+   + fundamentos + cadeia de opções                     views com as regras          telas do funil, VCP,
+                                                        (params editáveis)           radar, calculadora, fases
+```
+
+- **Regras vivem no banco** (views `v_tt`, `v_fund`, `v_opc`, `v_candidatas`, `v_vcp`, `v_funil`, `v_livro`) e leem
+  a tabela `params` via `public.p('Chave')`. Mudar um parâmetro no portal recalcula o funil sem rodar o script.
+- O script só grava dados brutos (`precos`, `fundamentos`, `opcoes`, `iv_hist`, `scan_runs`). Parâmetros que o
+  script usa no cálculo (MM200 dias, RS_MinBusca, MaxBusca, DTE, delta alvo, taxa) são lidos de `params` no início.
+- Acesso: RLS em todas as tabelas, só quem está em `app_owner` lê/grava (função `private.is_owner()`).
+  Novos cadastros no Auth devem ficar **desligados**.
+
+## Infraestrutura (contas pessoais — NÃO usar as da Conartes)
+
+| Item | Valor |
+|---|---|
+| Supabase | org "greendwarf98's trading org", projeto `ddidcmvjzmibfprxuctv` (sa-east-1) |
+| Vercel | time "GreenDwarf Trading Company", projeto `trade-system` (região gru1) |
+| Portal | https://trade-system-three.vercel.app |
+| Variáveis do portal | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (na Vercel) |
+| Script | `DATABASE_URL` no `scripts/.env` (Session pooler, porta 5432). **Nunca commitar.** |
+
+O conector do Supabase/Vercel no Claude pode estar ligado à conta da Conartes; confirmar a org/time antes de
+qualquer operação. Migrações aplicadas estão em `db/migrations/` (001→005), na ordem.
+
+## Comandos
+
+```bash
+# script (Windows: scripts\atualizar.bat)
+cd scripts && pip install -r requirements.txt
+python triagem_us.py --max 100        # teste rápido
+python triagem_us.py                  # rotina completa (~20 min, ~2.600 símbolos)
+python triagem_us.py --dry-run        # CSVs em scripts/saida, sem gravar no banco
+
+# portal
+cd portal && npm install && npm run dev      # precisa de portal/.env.local (ver .env.local.example)
+npm run build                                # deve passar sem erros antes de publicar
+```
+
+Fontes de dados gratuitas e não oficiais: Nasdaq screener e option chain, Yahoo via `yfinance`. Podem mudar sem
+aviso; o script registra falhas em `obs` e segue. Há cache diário em `scripts/saida/cache_AAAA-MM-DD` para retomar.
+
+## Estado atual (05/12/2026)
+
+- Etapa 1 (seleção) e Etapa 2 (capital, sizing, fases, limites) **aprovadas**. Ver `docs/regras-do-sistema.md`.
+- Portal no ar com: Mercado/funil, Triagem, Candidatas, Bases/VCP, Radar, Calculadora, Fases, Parâmetros.
+- Primeira triagem real carregada em 03/12 (universo parcial de 398 ações no banco; o funil registra 1.776).
+- Script ainda **não instalado** no PC dele.
+- Pendências e próxima etapa: `docs/roadmap.md`. A mais imediata: **filtro de esticamento** (ele notou que o funil
+  só trazia ações esticadas) — proposta feita, aguardando o ok dele.

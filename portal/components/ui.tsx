@@ -1,0 +1,164 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+
+// ---------------------------------------------------------------- data hook
+export function useData<T = any>(fn: () => Promise<{ data: T | null; error: any }>, deps: any[] = []) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    const { data, error } = await fn();
+    setError(error ? error.message || String(error) : null);
+    setData(data);
+    setLoading(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+  useEffect(() => {
+    load();
+  }, [load]);
+  return { data, error, loading, reload: load };
+}
+
+// ---------------------------------------------------------------- small pieces
+export function Bool({ v, label }: { v: any; label?: string }) {
+  if (v === null || v === undefined || v === "") return <span className="muted">—</span>;
+  return <span className={v ? "ok" : "bad"}>{v ? "✓" : "✗"}{label ? " " + label : ""}</span>;
+}
+
+export function Badge({ tone = "neutral", children }: { tone?: "ok" | "bad" | "warn" | "neutral" | "info"; children: ReactNode }) {
+  return <span className={`badge ${tone}`}>{children}</span>;
+}
+
+export function Card({ title, children, right }: { title?: ReactNode; children: ReactNode; right?: ReactNode }) {
+  return (
+    <section className="card">
+      {(title || right) && (
+        <div className="card-h">
+          <h3>{title}</h3>
+          <div>{right}</div>
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+export function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string }) {
+  return (
+    <div className={`stat ${tone || ""}`}>
+      <div className="stat-l">{label}</div>
+      <div className="stat-v">{value}</div>
+      {sub && <div className="stat-s">{sub}</div>}
+    </div>
+  );
+}
+
+export function Msg({ error, loading, empty, n }: { error?: string | null; loading?: boolean; empty?: string; n?: number }) {
+  if (error) return <div className="alert bad">Erro: {error}</div>;
+  if (loading) return <div className="muted pad">Carregando…</div>;
+  if (n === 0 && empty) return <div className="muted pad">{empty}</div>;
+  return null;
+}
+
+// ---------------------------------------------------------------- table
+export type Col = {
+  key: string;
+  label: ReactNode;
+  render?: (row: any) => ReactNode;
+  sortValue?: (row: any) => any;
+  align?: "left" | "right" | "center";
+  title?: string;
+  w?: number;
+};
+
+export function Table({ cols, rows, initialSort, rowClass, max = 2000 }: {
+  cols: Col[];
+  rows: any[];
+  initialSort?: { key: string; dir: 1 | -1 };
+  rowClass?: (r: any) => string;
+  max?: number;
+}) {
+  const [sort, setSort] = useState(initialSort || null);
+  const sorted = useMemo(() => {
+    if (!sort) return rows;
+    const col = cols.find((c) => c.key === sort.key);
+    const get = col?.sortValue || ((r: any) => r[sort.key]);
+    return [...rows].sort((a, b) => {
+      const x = get(a), y = get(b);
+      if (x === y) return 0;
+      if (x === null || x === undefined) return 1;
+      if (y === null || y === undefined) return -1;
+      return (x > y ? 1 : -1) * sort.dir;
+    });
+  }, [rows, sort, cols]);
+  return (
+    <div className="tbl-wrap">
+      <table className="tbl">
+        <thead>
+          <tr>
+            {cols.map((c) => (
+              <th
+                key={c.key}
+                title={c.title}
+                style={{ textAlign: c.align || "left", minWidth: c.w }}
+                onClick={() => setSort((s) => (s && s.key === c.key ? { key: c.key, dir: (s.dir * -1) as 1 | -1 } : { key: c.key, dir: -1 }))}
+              >
+                {c.label}
+                {sort?.key === c.key ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.slice(0, max).map((r, i) => (
+            <tr key={r.id ?? r.ticker ?? i} className={rowClass ? rowClass(r) : ""}>
+              {cols.map((c) => (
+                <td key={c.key} style={{ textAlign: c.align || "left" }}>
+                  {c.render ? c.render(r) : r[c.key] ?? "—"}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {sorted.length > max && <div className="muted pad">Mostrando {max} de {sorted.length}.</div>}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- form fields
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span className="field-l">{label}</span>
+      {children}
+      {hint && <span className="field-h">{hint}</span>}
+    </label>
+  );
+}
+
+export function NumInput({ value, onChange, step = "any", pctMode = false, placeholder }: {
+  value: any;
+  onChange: (v: number | null) => void;
+  step?: string;
+  pctMode?: boolean;
+  placeholder?: string;
+}) {
+  const shown = value === null || value === undefined || value === "" ? "" : pctMode ? +(Number(value) * 100).toFixed(4) : value;
+  return (
+    <input
+      type="number"
+      step={step}
+      value={shown}
+      placeholder={placeholder}
+      onChange={(e) => {
+        const s = e.target.value;
+        if (s === "") return onChange(null);
+        const n = Number(s);
+        onChange(pctMode ? n / 100 : n);
+      }}
+    />
+  );
+}

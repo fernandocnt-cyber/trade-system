@@ -1,0 +1,19 @@
+# Registro de decisões
+
+| Data | Decisão | Motivo / observação |
+|---|---|---|
+| 01/12/2026 | Construir o sistema por etapas, com ok do Fernando ao fim de cada uma | Briefing inicial |
+| 01/12/2026 | EUA: só calls e travas de alta. B3: também puts e travas de baixa. IV alta → ITM ou ficar de fora; grande oportunidade → avaliar à vista | Escopo de estratégias |
+| 01/12/2026 | Intraday só na B3 e só como técnica de entrada; atravessa a noite com "gordura" > 50% da distância do stop | Regra I1 |
+| 01/12/2026 | Drawdown de 50% vira linha de ruína; disjuntores −10/−20/−30/−50% | Compatibilizar tolerância com o método |
+| 01/12/2026 | Regra de balanço adotada, com alertas | Regra B1 |
+| 01/12/2026 | Triagem com script próprio (sem Deepvue/MarketSurge por ora) | Custo; pode mudar |
+| 01/12/2026 | B3 com regras próprias (universo + tendência light + fontes diversas); tier D entra; à vista fora | Minervini inviável na B3 |
+| 01/12/2026 | Fontes diversas: Amplus Club, Traders Private, setups do Stormer, fundamentos, macro — catalogadas a partir do Profit | Calibrar por estatística |
+| 01/12/2026 | Capital em três livros: Segura 500k / BR 300k / EUA 200k; ao dobrar, 1/3 vai para a Segura; Segura nunca repõe; base pós-sweep; revisão trimestral BR↔EUA | Ideia do Fernando + premissas recomendadas |
+| 01/12/2026 | Capital da IBKR redirecionado da carteira de calls de infra de IA para o livro EUA do sistema | Decisão do Fernando |
+| 03/12/2026 | Começar pelo mercado americano | — |
+| 03/12/2026 | Portal web em vez de planilha ("só portal") | Diário, estatísticas e alertas |
+| 03/12/2026 | Hospedagem em contas pessoais (Supabase "greendwarf98's trading org"; Vercel "GreenDwarf Trading Company"), não nas da Conartes | Separar trading da empresa |
+| 03/12/2026 | Portal publicado; dono registrado; primeira triagem carregada pelo conector (universo parcial) | Script ainda não instalado no PC |
+| 05/12/2026 | Projeto convertido em repositório para Claude Code | — |
