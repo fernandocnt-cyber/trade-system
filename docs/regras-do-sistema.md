@@ -24,7 +24,15 @@ Parâmetros numéricos editáveis ficam na tabela `params` (tela Parâmetros do 
   dentro do universo filtrado (não é o RS Rating da IBD). Bônus: linha de RS em nova máxima antes do preço (M).
 - **S3** Fundamentos (SEPA) como nota 0–10, mínimo 6 (A): EPS a/a ≥ 25% (peso 2) e no trimestre anterior (1), aceleração (2),
   receita ≥ 20% (2), margem líquida subindo (1), surpresa positiva (1), estimativas revisadas para cima (1).
-  Turnaround exige +100% de lucro recente (M). Power play dispensa fundamentos (M).
+  Turnaround (M): lucro +100% em um dos 2 últimos trimestres, ou prejuízo virando lucro (`Turn_Min`). Power play dispensa fundamentos (M).
+  Estimativas revisadas para cima: estimativa do ano subiu em 30 dias; sem esse dado, mais revisões para cima que para baixo (A).
+- **S3b** Filtros SEPA adicionais na tela Fundamentos (não mudam a nota; servem para filtrar):
+  receita acelerando, duas surpresas positivas seguidas, turnaround e **Código 33** (M): N trimestres seguidos
+  (`Cod33_N` = 3) de aceleração em lucro, receita e margem. Interpretação (A): aceleração de lucro e receita =
+  crescimento a/a maior que o do trimestre anterior; margem = margem líquida acima da do mesmo trimestre do ano
+  anterior (evita sazonalidade). Sem dados suficientes → "—", não "não".
+  Fontes: receita e lucro trimestrais pela SEC (10-Q/10-K, 8+ trimestres) com o Yahoo no trimestre recém-divulgado;
+  EPS, surpresas e estimativas pelo Yahoo. Empresas estrangeiras (20-F) não têm trimestres na SEC → só Yahoo.
 - **S4** Catalisador identificado e escrito no radar (M).
 - **S5** Base: só 1ª–3ª base do Estágio 2; profundidade ≤ 35% (≤ 50% em bear). Setups: VCP, flat base (≤ 10–15%), 3C,
   low cheat, double bottom com undercut, power play (M). Pegada registrada (ex.: 8S 22/11/4 3T).

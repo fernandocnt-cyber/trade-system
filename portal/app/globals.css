@@ -126,6 +126,10 @@ button.sm, .btn.sm { padding: 3px 9px; font-size: 12px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 .seg button { background: transparent; color: var(--muted); border-radius: 0; font-weight: 500; }
 .seg button.on { background: var(--infobg); color: var(--accent); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.chips button { background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; font-weight: 500; padding: 4px 12px; }
+.chips button.on { background: var(--infobg); color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.chips button.limpar { border-style: dashed; }
 .kv { display: grid; grid-template-columns: 1fr auto; gap: 4px 14px; font-size: 13px; }
 .kv div:nth-child(odd) { color: var(--muted); }
 .kv div:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }

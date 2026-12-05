@@ -21,8 +21,10 @@ Conexão: variável DATABASE_URL no arquivo .env (connection string do Supabase,
 modo "Session pooler"). Nunca compartilhe esse arquivo.
 
 Fontes: Nasdaq screener (universo, setor, market cap), Yahoo Finance via
-yfinance (preços, datas de balanço, DRE trimestral, estimativas quando
-disponíveis), Nasdaq option chain (opções; fallback yfinance).
+yfinance (preços, datas de balanço, EPS e surpresas, estimativas quando
+disponíveis), SEC EDGAR (receita e lucro trimestrais, 8+ trimestres; exige
+SEC_USER_AGENT no .env — sem ele, só a DRE do Yahoo, ~5 trimestres) e
+Nasdaq option chain (opções; fallback yfinance).
 """
 import argparse
 import datetime as dt
@@ -57,6 +59,9 @@ COLS_FUND = [
     "MargBruta_Q0", "MargBruta_Q1", "MargBruta_Q4",
     "MargLiq_Q0", "MargLiq_Q1", "MargLiq_Q4",
     "EstRev_0y_30d", "EstRev_1y_30d", "PE_trailing", "Obs",
+    # 006: séries mais longas para Código 33 (3 trimestres) e revisões
+    "Recg_Q2", "Recg_Q3", "MargLiq_Q2", "MargLiq_Q5", "MargLiq_Q6",
+    "EstRev_Up30", "EstRev_Dn30", "Trim_DRE", "Fonte_DRE",
 ]
 COLS_OPC = [
     "Ticker", "Fonte", "Spot", "Vencimento", "DTE", "DTE_na_faixa",
@@ -312,6 +317,150 @@ def _yoy(a, b):
     return a / b - 1
 
 
+# --- SEC EDGAR (XBRL companyfacts): receita e lucro trimestrais, oficial e gratuito.
+# A SEC exige um User-Agent com nome e e-mail de contato (SEC_USER_AGENT no .env).
+SEC_TAGS_REC = ["RevenueFromContractWithCustomerExcludingAssessedTax", "Revenues",
+                "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueNet",
+                "SalesRevenueGoodsNet", "RevenuesNetOfInterestExpense"]
+SEC_TAGS_LL = ["NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"]
+SEC_TAGS_LB = ["GrossProfit"]
+_SEC = {"ciks": None, "ultimo": 0.0}
+
+
+def _sec_get(url):
+    import requests
+    ua = os.environ.get("SEC_USER_AGENT", "").strip()
+    if not ua:
+        return None
+    espera = 0.12 - (time.time() - _SEC["ultimo"])  # limite da SEC: 10 req/s
+    if espera > 0:
+        time.sleep(espera)
+    _SEC["ultimo"] = time.time()
+    r = requests.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=30)
+    if r.status_code == 404:
+        return None
+    r.raise_for_status()
+    return r.json()
+
+
+def sec_cik(t):
+    if _SEC["ciks"] is None:
+        _SEC["ciks"] = {}
+        d = _sec_get("https://www.sec.gov/files/company_tickers.json") or {}
+        for v in d.values():
+            _SEC["ciks"][str(v.get("ticker", "")).upper()] = int(v["cik_str"])
+    return _SEC["ciks"].get(t.upper().replace(".", "-")) or _SEC["ciks"].get(t.upper())
+
+
+def _sec_serie(facts, tags):
+    """{fim_do_trimestre: valor} com trimestres discretos; o 4º trimestre (que só sai no 10-K
+    como valor anual) é derivado como anual − 3 trimestres. Para cada data, vale a 1ª tag da
+    lista que tiver o dado e, dentro dela, o arquivamento mais recente (reapresentações)."""
+    gaap = (facts or {}).get("facts", {}).get("us-gaap", {})
+    tri, anual = {}, {}
+    for tag in tags:
+        unid = gaap.get(tag, {}).get("units", {}).get("USD", [])
+        tq, ta = {}, {}
+        for f in unid:
+            try:
+                ini = dt.date.fromisoformat(f["start"])
+                fim = dt.date.fromisoformat(f["end"])
+                val = float(f["val"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            dias = (fim - ini).days
+            arq = f.get("filed", "")
+            if 80 <= dias <= 100:
+                if fim not in tq or arq > tq[fim][0]:
+                    tq[fim] = (arq, val, ini)
+            elif 350 <= dias <= 380:
+                if fim not in ta or arq > ta[fim][0]:
+                    ta[fim] = (arq, val, ini)
+        for fim, v in tq.items():
+            if not any(abs((fim - x).days) <= 10 for x in tri):
+                tri[fim] = (v[1], v[2])
+        for fim, v in ta.items():
+            if not any(abs((fim - x).days) <= 10 for x in anual):
+                anual[fim] = (v[1], v[2])
+    serie = {fim: v[0] for fim, v in tri.items()}
+    for fim, (val, ini) in anual.items():
+        if any(abs((fim - x).days) <= 10 for x in serie):
+            continue
+        dentro = [v for x, (v, i0) in tri.items() if i0 >= ini - dt.timedelta(days=10) and x < fim - dt.timedelta(days=20)]
+        if len(dentro) == 3:
+            serie[fim] = val - sum(dentro)
+    return serie
+
+
+def sec_trimestres(t):
+    """{fim: {"rev", "ni", "gp"}} pela SEC; {} se sem SEC_USER_AGENT, sem CIK ou sem us-gaap."""
+    if not os.environ.get("SEC_USER_AGENT", "").strip():
+        return {}
+    cik = sec_cik(t)
+    if not cik:
+        return {}
+    facts = _sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik:010d}.json")
+    rev = _sec_serie(facts, SEC_TAGS_REC)
+    ni = _sec_serie(facts, SEC_TAGS_LL)
+    gp = _sec_serie(facts, SEC_TAGS_LB)
+
+    def perto(d, ser):
+        for x, v in ser.items():
+            if abs((x - d).days) <= 10:
+                return v
+        return None
+    return {d: {"rev": v, "ni": perto(d, ni), "gp": perto(d, gp)} for d, v in rev.items()}
+
+
+def junta_dre(sec, yahoo):
+    """Série trimestral (mais recente primeiro) unindo SEC e Yahoo. SEC é a base; o Yahoo entra
+    nos trimestres que a SEC ainda não tem (o 10-Q sai dias/semanas depois do balanço)."""
+    serie = dict(sec)
+    for d, v in yahoo.items():
+        if v.get("rev") is None:
+            continue
+        if not any(abs((d - x).days) <= 10 for x in serie):
+            serie[d] = v
+    fonte = "SEC+Yahoo" if sec and len(serie) > len(sec) else ("SEC" if sec else ("Yahoo" if serie else None))
+    return sorted(serie.items(), key=lambda kv: kv[0], reverse=True), fonte
+
+
+def metricas_dre(serie):
+    """Crescimentos de receita a/a (Q0..Q3), receitas e margens a partir da série unida.
+    O a/a casa cada trimestre com o de ~1 ano antes pela data (não pela posição)."""
+    out = {}
+    if not serie:
+        return out
+
+    def ano_antes(i):
+        d0 = serie[i][0]
+        for d, v in serie[i + 1:]:
+            if 345 <= (d0 - d).days <= 385:
+                return v
+        return None
+
+    def at(i):
+        return serie[i][1] if i < len(serie) else None
+
+    def marg(v, k):
+        if v is None or v.get(k) is None or not v.get("rev"):
+            return None
+        return v[k] / v["rev"]
+
+    for i, lab in ((0, "Rec_Q0_M"), (1, "Rec_Q1_M"), (4, "Rec_Q4_M"), (5, "Rec_Q5_M")):
+        v = at(i)
+        out[lab] = (v["rev"] / 1e6) if v and v.get("rev") is not None else None
+    for i in range(4):
+        v = at(i)
+        b = ano_antes(i) if v else None
+        out[f"Recg_Q{i}"] = _yoy(v.get("rev"), b.get("rev")) if (v and b) else None
+    for i in (0, 1, 2, 4, 5, 6):
+        out[f"MargLiq_Q{i}"] = marg(at(i), "ni")
+    for i in (0, 1, 4):
+        out[f"MargBruta_Q{i}"] = marg(at(i), "gp")
+    return out
+
+
 def fundamentos(t, spot, r_retry=2):
     import yfinance as yf
     import pandas as pd
@@ -352,40 +501,35 @@ def fundamentos(t, spot, r_retry=2):
         a = out.get(f"EPS_Q{i}")
         b = out.get(f"EPS_Q{i+4}")
         out[f"EPSg_Q{i}"] = _yoy(a, b)
-        if i == 0 and a is not None and b is not None and b <= 0 and a > 0:
+        # turnaround: prejuízo (ou zero) virando lucro em um dos 2 últimos trimestres (M: 1–2 trimestres)
+        if i <= 1 and a is not None and b is not None and b <= 0 and a > 0:
             turn = True
     out["Turnaround"] = "S" if turn else "N"
     if len(eps) >= 4 and spot and all(x is not None for x in eps[:4]) and sum(eps[:4]) > 0:
         out["PE_trailing"] = spot / sum(eps[:4])
-    # --- DRE trimestral (receita, margens)
+    # --- DRE trimestral (receita, lucro, margens): SEC EDGAR + Yahoo para o trimestre mais recente
+    yq = {}
     try:
         q = tk.quarterly_income_stmt
         if q is not None and not q.empty:
-            q = q.reindex(columns=sorted(q.columns, reverse=True))
             def row(name):
                 if name in q.index:
-                    return [to_float(x) for x in q.loc[name].tolist()]
-                return []
-            rev = row("Total Revenue")
-            ni = row("Net Income")
-            gp = row("Gross Profit")
-            def g(lst, i):
-                return lst[i] if i < len(lst) else None
-            for i, lab in ((0, "Rec_Q0_M"), (1, "Rec_Q1_M"), (4, "Rec_Q4_M"), (5, "Rec_Q5_M")):
-                out[lab] = (g(rev, i) / 1e6) if g(rev, i) is not None else None
-            out["Recg_Q0"] = _yoy(g(rev, 0), g(rev, 4))
-            out["Recg_Q1"] = _yoy(g(rev, 1), g(rev, 5))
-            def marg(num, i):
-                a, b = g(num, i), g(rev, i)
-                return (a / b) if (a is not None and b not in (None, 0)) else None
-            out["MargBruta_Q0"] = marg(gp, 0)
-            out["MargBruta_Q1"] = marg(gp, 1)
-            out["MargBruta_Q4"] = marg(gp, 4)
-            out["MargLiq_Q0"] = marg(ni, 0)
-            out["MargLiq_Q1"] = marg(ni, 1)
-            out["MargLiq_Q4"] = marg(ni, 4)
+                    return {pd.Timestamp(c).date(): to_float(v) for c, v in q.loc[name].items()}
+                return {}
+            rev, ni, gp = row("Total Revenue"), row("Net Income"), row("Gross Profit")
+            for d in rev:
+                yq[d] = {"rev": rev.get(d), "ni": ni.get(d), "gp": gp.get(d)}
     except Exception as e:
-        out["Obs"] += f"DRE: {str(e)[:60]}; "
+        out["Obs"] += f"DRE yahoo: {str(e)[:60]}; "
+    sq = {}
+    try:
+        sq = sec_trimestres(t)
+    except Exception as e:
+        out["Obs"] += f"DRE sec: {str(e)[:60]}; "
+    serie, fonte = junta_dre(sq, yq)
+    out["Fonte_DRE"] = fonte
+    out["Trim_DRE"] = len(serie)
+    out.update(metricas_dre(serie))
     # --- revisão de estimativas (exige crumb do Yahoo; pode falhar)
     try:
         et = tk.eps_trend
@@ -394,6 +538,13 @@ def fundamentos(t, spot, r_retry=2):
                 if idx in et.index:
                     cur, ago = to_float(et.loc[idx, "current"]), to_float(et.loc[idx, "30daysAgo"])
                     out[lab] = _yoy(cur, ago) if (cur is not None and ago not in (None, 0)) else None
+    except Exception:
+        pass
+    try:
+        er = tk.eps_revisions
+        if er is not None and not er.empty and "0y" in er.index:
+            out["EstRev_Up30"] = to_float(er.loc["0y"].get("upLast30days"))
+            out["EstRev_Dn30"] = to_float(er.loc["0y"].get("downLast30days"))
     except Exception:
         pass
     return out
@@ -606,6 +757,10 @@ def demo_fund(t, spot, rnd):
                 "MargLiq_Q0": ml + rnd.uniform(-0.03, 0.03), "MargLiq_Q1": ml, "MargLiq_Q4": ml,
                 "EstRev_0y_30d": rnd.uniform(-0.05, 0.08), "EstRev_1y_30d": rnd.uniform(-0.05, 0.08),
                 "PE_trailing": spot / max(sum(x for x in eps[:4]), 0.01)})
+    out.update({"Recg_Q2": rnd.uniform(-0.1, 0.6), "Recg_Q3": rnd.uniform(-0.1, 0.6),
+                "MargLiq_Q2": ml, "MargLiq_Q5": ml, "MargLiq_Q6": ml,
+                "EstRev_Up30": rnd.randint(0, 8), "EstRev_Dn30": rnd.randint(0, 4),
+                "Trim_DRE": 8, "Fonte_DRE": "demo"})
     return out
 
 
@@ -660,7 +815,14 @@ def para_db(row, cols):
 def upsert(cur, table, rows, key):
     if not rows:
         return
-    cols = list(rows[0].keys())
+    # grava só as colunas que existem no banco (o script pode chegar antes da migração)
+    cur.execute("select column_name from information_schema.columns "
+                "where table_schema = 'public' and table_name = %s", (table,))
+    existentes = {r[0] for r in cur.fetchall()}
+    cols = [c for c in rows[0].keys() if c in existentes]
+    faltam = [c for c in rows[0].keys() if c not in existentes]
+    if faltam:
+        log(f"  aviso: {table} sem as colunas {', '.join(faltam)} no banco (aplicar a migração mais recente)")
     collist = ", ".join(cols)
     ph = ", ".join(["%s"] * len(cols))
     upd = ", ".join(f"{c} = excluded.{c}" for c in cols if c not in key)
@@ -761,6 +923,9 @@ def main():
         load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
     except ImportError:
         pass
+    if not args.demo and not args.skip_fund and not os.environ.get("SEC_USER_AGENT", "").strip():
+        log("aviso: SEC_USER_AGENT ausente no .env — receita/margens só pelo Yahoo (~5 trimestres); "
+            "Código 33 e aceleração de receita ficarão sem dado na maioria das ações")
     url = args.db or os.environ.get("DATABASE_URL")
     if not args.dry_run and not url:
         log("ERRO: defina DATABASE_URL no arquivo .env (ou use --dry-run).")

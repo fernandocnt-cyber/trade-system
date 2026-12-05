@@ -10,6 +10,7 @@ const NAV = [
   { href: "/", label: "Mercado e funil" },
   { sep: "Seleção" },
   { href: "/triagem", label: "Triagem (Trend Template)" },
+  { href: "/fundamentos", label: "Fundamentos (SEPA)" },
   { href: "/candidatas", label: "Candidatas" },
   { href: "/vcp", label: "Bases / VCP" },
   { sep: "Execução" },

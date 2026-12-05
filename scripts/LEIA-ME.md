@@ -11,6 +11,9 @@ baixa as cotações, calcula o Trend Template, RS, fundamentos e opções e grav
    `pip install -r requirements.txt`
 4. Copie `.env.exemplo` para `.env` e cole a connection string do Supabase
    (instruções dentro do arquivo). Use a senha que você gerou ao criar o projeto.
+4b. No mesmo `.env`, acrescente a linha `SEC_USER_AGENT=Seu Nome seu@email.com`. A SEC exige nome e
+   e-mail de contato para liberar os dados trimestrais de receita e lucro (gratuitos e oficiais). Sem essa
+   linha o script segue, mas usa só o Yahoo (~5 trimestres) e o Código 33 fica sem dado.
 5. Teste rápido: `python triagem_us.py --max 100` (só as 100 maiores; ~1 min).
 6. Abra o portal e confira o funil em "Mercado e funil".
 
@@ -36,7 +39,9 @@ baixa as cotações, calcula o Trend Template, RS, fundamentos e opções e grav
 ## Fontes de dados (gratuitas, não oficiais)
 
 - Universo, setor e market cap: Nasdaq screener.
-- Preços, datas de balanço e DRE trimestral: Yahoo Finance via `yfinance`.
+- Preços, datas de balanço, EPS, surpresas e estimativas: Yahoo Finance via `yfinance`.
+- Receita e lucro trimestrais (8+ trimestres, para aceleração e Código 33): SEC EDGAR (XBRL), com o Yahoo
+  cobrindo o trimestre recém-divulgado enquanto o 10-Q não sai.
 - Cadeia de opções: Nasdaq option chain (reserva: Yahoo). IV, delta, gama e theta são
   calculados por Black-Scholes a partir do preço médio (mid).
 - Essas fontes podem mudar sem aviso. Se uma delas falhar, o script registra em "Obs"
