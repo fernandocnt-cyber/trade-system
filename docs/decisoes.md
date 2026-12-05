@@ -17,4 +17,4 @@
 | 03/12/2026 | Hospedagem em contas pessoais (Supabase "greendwarf98's trading org"; Vercel "GreenDwarf Trading Company"), não nas da Conartes | Separar trading da empresa |
 | 03/12/2026 | Portal publicado; dono registrado; primeira triagem carregada pelo conector (universo parcial) | Script ainda não instalado no PC |
 | 05/12/2026 | Projeto convertido em repositório para Claude Code (GitHub fernandocnt-cyber/trade-system) | — |
-| 05/12/2026 | Portal da Vercel ligado ao repositório (Root Directory = portal); publica a cada push na main | Deploy automático |
+| 05/12/2026 | Portal passa a ser publicado a partir do repositório (Root Directory = portal), via conector; ligação automática na Vercel pendente | Deploy pelo GitHub |
