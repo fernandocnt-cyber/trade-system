@@ -17,7 +17,6 @@
 5. **Checklist pré-mercado** no portal.
 6. **Livro B3**: universo operável, T-light, fontes diversas, intraday I1, dados via Profit/brapi.
 7. Alertas (balanço, limites, disjuntores) por e-mail/push.
-8. **Ligar a Vercel ao GitHub** para publicar a cada push (tentativa de 05/12 não concluiu; lembrete em 07/12). Até lá, publicar pelo conector com `gitSource` (main, rootDirectory `portal`).
 
 ## Observações técnicas
 - Filtro de opções é o gargalo (5 de 234 passaram em 03/12) — esperar algumas semanas antes de afrouxar `Opt_OIMin`/`Opt_SpreadMax`.
