@@ -21,5 +21,6 @@
 ## Observações técnicas
 - Filtro de opções é o gargalo (5 de 234 passaram em 03/12) — esperar algumas semanas antes de afrouxar `Opt_OIMin`/`Opt_SpreadMax`.
 - IV rank só passa a valer com ≥ 20 dias de `iv_hist`.
-- Revisão de estimativas (Yahoo) às vezes vem vazia.
+- Revisão de estimativas (Yahoo) às vezes vem vazia; agora há reserva pela contagem de revisões (up/down 30 dias).
+- Receita/margem trimestrais vêm da SEC (precisa de `SEC_USER_AGENT` no `.env`). Ações estrangeiras (20-F) ficam só com o Yahoo.
 - Supabase Free pausa projeto inativo; a triagem diária mantém ativo.

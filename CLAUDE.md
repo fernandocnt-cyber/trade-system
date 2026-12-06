@@ -40,9 +40,11 @@ scripts/triagem_us.py  ──(pós-mercado, no PC dele)──►  Supabase (Post
 | Portal | https://trade-system-three.vercel.app |
 | Variáveis do portal | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (na Vercel) |
 | Script | `DATABASE_URL` no `scripts/.env` (Session pooler, porta 5432). **Nunca commitar.** |
+| SEC | `SEC_USER_AGENT` no `scripts/.env` ("Nome email"), exigido pela SEC para baixar receita/lucro trimestrais |
 
 O conector do Supabase/Vercel no Claude pode estar ligado à conta da Conartes; confirmar a org/time antes de
-qualquer operação. Migrações aplicadas estão em `db/migrations/` (001→005), na ordem.
+qualquer operação. Migrações estão em `db/migrations/` (001→006), na ordem. A 006 (filtros SEPA) precisa ser aplicada antes de a triagem
+gravar as colunas novas (o script ignora colunas que ainda não existem e avisa no log).
 
 ## Comandos
 
@@ -65,6 +67,7 @@ aviso; o script registra falhas em `obs` e segue. Há cache diário em `scripts/
 
 - Etapa 1 (seleção) e Etapa 2 (capital, sizing, fases, limites) **aprovadas**. Ver `docs/regras-do-sistema.md`.
 - Portal no ar com: Mercado/funil, Triagem, Candidatas, Bases/VCP, Radar, Calculadora, Fases, Parâmetros.
+  Tela Fundamentos (SEPA) com filtros adicionada em 05/12 (PR; migração 006).
 - Primeira triagem real carregada em 03/12 (universo parcial de 398 ações no banco; o funil registra 1.776).
 - Script ainda **não instalado** no PC dele.
 - Pendências e próxima etapa: `docs/roadmap.md`. A mais imediata: **filtro de esticamento** (ele notou que o funil

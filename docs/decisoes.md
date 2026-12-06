@@ -17,4 +17,5 @@
 | 03/12/2026 | Hospedagem em contas pessoais (Supabase "greendwarf98's trading org"; Vercel "GreenDwarf Trading Company"), não nas da Conartes | Separar trading da empresa |
 | 03/12/2026 | Portal publicado; dono registrado; primeira triagem carregada pelo conector (universo parcial) | Script ainda não instalado no PC |
 | 05/12/2026 | Projeto convertido em repositório para Claude Code (GitHub fernandocnt-cyber/trade-system) | — |
+| 05/12/2026 | Filtros fundamentalistas SEPA completos: Código 33 passa de aproximação (2 trimestres de EPS + 1 de receita/margem) para 3 trimestres seguidos em lucro, receita e margem (`Cod33_N`); turnaround = +100% em um dos 2 últimos trimestres (`Turn_Min`); tela Fundamentos com filtros; receita/margem pela SEC EDGAR | Pedido do Fernando ("vamos colocar eles"). Yahoo só dá ~5 trimestres de DRE, insuficiente para o Código 33. Nota S3 mantida |
 | 05/12/2026 | Vercel ligada ao repositório (Root Directory = portal): cada push na main publica o portal | Deploy automático |
