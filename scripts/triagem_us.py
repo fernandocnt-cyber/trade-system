@@ -41,7 +41,7 @@ warnings.filterwarnings("ignore")
 # ----------------------------------------------------------------------------
 # Colunas internas (nomes de trabalho; mapeadas para as colunas do banco)
 # ----------------------------------------------------------------------------
-MAX_UNIVERSO = 4000
+MAX_UNIVERSO = 8000
 
 COLS_PRECOS = [
     "Ticker", "Nome", "Setor", "Industria", "MarketCap_M", "Data", "Fech",
@@ -50,6 +50,7 @@ COLS_PRECOS = [
     "RS_bruto", "RS_pct", "HV20", "ATR14_pct", "UpDownVol50",
     "Stoch_K", "Stoch_D", "Stoch_K_ant",
     "TT_script", "Fund_buscado", "Opc_buscado",
+    "Mercado", "Tipo",  # 010: 'US' | 'BR' e 'acao' | 'etf'
 ]
 COLS_FUND = [
     "Ticker", "UltBalanco", "ProxBalanco",
@@ -83,9 +84,14 @@ PARAM_DEFAULTS = {
     "Opt_DTEMin": 60, "Opt_DTEMax": 120, "Opt_DeltaAlvo": 0.70,
     "TaxaLivreRisco": 0.04,
     "Stoch_N": 8, "Stoch_SuavK": 3, "Stoch_SuavD": 3,
+    # 010: B3 (valores em R$) e ETFs
+    "PrecoMin_BR": 5.0, "ADVMin_BR_M": 20.0, "MCapMin_BR_M": 1000.0, "ETF_Incluir": 1,
+    "BR_Tendencia": 1, "BR_AcimaMin52s": 0.15, "BR_AbaixoMax52s": 0.30, "BR_RSMin": 50,
 }
 
 INDICES = ["SPY", "QQQ", "IWM"]
+# índices da B3: símbolo no Yahoo -> chave gravada em scan_runs.mercado
+INDICES_BR = {"^BVSP": "IBOV", "BOVA11.SA": "BOVA11", "SMAL11.SA": "SMAL11"}
 
 # ----------------------------------------------------------------------------
 # Utilidades
@@ -216,7 +222,103 @@ def fetch_universo_nasdaq(params, manual_csv=None):
             & (df["mcap"].fillna(0) >= float(params["MCapMin_M"]) * 1e6)]
     df = df.drop_duplicates("symbol").reset_index(drop=True)
     log(f"Após filtros de símbolo/preço/market cap: {len(df)} (de {n0})")
-    return df[["symbol", "name", "sector", "industry", "mcap", "price", "vol"]]
+    df["mercado"], df["tipo"], df["ysym"] = "US", "acao", df["symbol"]
+    return df[COLS_UNI]
+
+
+COLS_UNI = ["symbol", "name", "sector", "industry", "mcap", "price", "vol", "mercado", "tipo", "ysym"]
+
+# ETFs alavancados/inversos distorcem RS e Trend Template (A): ficam de fora
+EXCLUIR_ETF = re.compile(
+    r"\b[1-5](\.\d+)?x\b|leveraged|inverse|ultra|\bshort\b|\bbear\b|\bbull\b|daily|"
+    r"volatility|vix|futures|covered call|option income|buywrite|premium income|"
+    r"single.stock|yieldmax|\bdirexion\b|proshares ultra", re.I)
+
+NASDAQ_ETF = "https://api.nasdaq.com/api/screener/etf?tableonly=true&limit=10000&download=true"
+
+
+def fetch_etf_us(params):
+    """ETFs listados nos EUA (Nasdaq screener de ETFs). Sem market cap: a liquidez (ADV) filtra depois."""
+    import requests
+    import pandas as pd
+    r = requests.get(NASDAQ_ETF, headers=HDR, timeout=90)
+    r.raise_for_status()
+    d = r.json().get("data") or {}
+    rows = d.get("rows") or (d.get("data") or {}).get("rows") or []
+    df = pd.DataFrame(rows)
+    log(f"Nasdaq ETFs: {len(df)} símbolos")
+    if df.empty:
+        return pd.DataFrame(columns=COLS_UNI)
+    nome = "companyName" if "companyName" in df.columns else "name"
+    preco = "lastSalePrice" if "lastSalePrice" in df.columns else "lastsale"
+    df["symbol"] = df["symbol"].astype(str).str.strip()
+    df["name"] = df[nome].fillna("").astype(str)
+    df["price"] = df[preco].map(to_float)
+    n0 = len(df)
+    df = df[df["symbol"].str.match(r"^[A-Z]{1,5}$") & ~df["name"].str.contains(EXCLUIR_ETF)]
+    df = df[df["price"].fillna(0) >= float(params["PrecoMin"])].drop_duplicates("symbol").copy()
+    log(f"ETFs EUA após filtros (sem alavancados/inversos, preço): {len(df)} (de {n0})")
+    df["sector"], df["industry"], df["mcap"], df["vol"] = "ETF", "", None, None
+    df["mercado"], df["tipo"], df["ysym"] = "US", "etf", df["symbol"]
+    return df[COLS_UNI].reset_index(drop=True)
+
+
+BRAPI_LIST = "https://brapi.dev/api/quote/list"
+# ação B3: 4 letras + 3 (ON), 4 (PN), 5/6/7/8 (PNA/PNB...) ou 11 (unit); sem fracionário (F)
+RE_B3 = re.compile(r"^[A-Z]{4}(3|4|5|6|7|8|11)$")
+
+
+def fetch_universo_b3(params, incluir_etf=True, manual_csv=None):
+    """Ações (e ETFs) da B3 pela lista pública da brapi.dev (sem token). Preços vêm do Yahoo (sufixo .SA).
+    Valores em R$. Alternativa: scripts/universo_b3.csv com colunas symbol,name,sector,type,market_cap,close."""
+    import requests
+    import pandas as pd
+    if manual_csv and os.path.exists(manual_csv):
+        log(f"Universo B3 lido de {manual_csv}")
+        df = pd.read_csv(manual_csv)
+    else:
+        itens = []
+        tipos = [("stock", None)] + ([("fund", "etf")] if incluir_etf else [])
+        for tipo, sub in tipos:
+            q = {"type": tipo, "limit": 2000, "page": 1}
+            if sub:
+                q["subType"] = sub
+            for _ in range(5):
+                r = requests.get(BRAPI_LIST, params=q, headers=HDR, timeout=60)
+                r.raise_for_status()
+                d = r.json()
+                itens += d.get("stocks") or []
+                if not d.get("hasNextPage"):
+                    break
+                q["page"] += 1
+        df = pd.DataFrame(itens)
+        log(f"brapi (B3): {len(df)} símbolos")
+    if df.empty:
+        return pd.DataFrame(columns=COLS_UNI)
+    df = df.rename(columns={"stock": "symbol"})
+    df["symbol"] = df["symbol"].astype(str).str.strip().str.upper()
+    df["name"] = df.get("name", df["symbol"]).fillna("").astype(str)
+    df["price"] = df.get("close").map(to_float) if "close" in df.columns else None
+    df["mcap"] = df.get("market_cap").map(to_float) if "market_cap" in df.columns else None
+    df["vol"] = None
+    sub = df.get("subType", pd.Series([""] * len(df))).fillna("").astype(str).str.lower()
+    typ = df.get("type", pd.Series([""] * len(df))).fillna("").astype(str).str.lower()
+    df["tipo"] = ["etf" if (st == "etf" or tp == "etf") else "acao" for st, tp in zip(sub, typ)]
+    n0 = len(df)
+    acao = (df["tipo"] == "acao") & df["symbol"].str.match(RE_B3) \
+        & (df["price"].fillna(0) >= float(params["PrecoMin_BR"])) \
+        & (df["mcap"].fillna(0) >= float(params["MCapMin_BR_M"]) * 1e6)
+    etf = (df["tipo"] == "etf") & df["symbol"].str.match(r"^[A-Z0-9]{4}11$") \
+        & ~df["name"].str.contains(EXCLUIR_ETF)
+    if not incluir_etf:
+        etf = etf & False
+    df = df[acao | etf].drop_duplicates("symbol").copy()
+    log(f"B3 após filtros de símbolo/preço/market cap: {len(df)} (de {n0}; ETFs: {(df['tipo'] == 'etf').sum()})")
+    df["sector"] = [("ETF" if t == "etf" else (s or "")) for t, s in
+                    zip(df["tipo"], df.get("sector", pd.Series([""] * len(df))).fillna(""))]
+    df["industry"] = ""
+    df["mercado"], df["ysym"] = "BR", df["symbol"] + ".SA"
+    return df[COLS_UNI].reset_index(drop=True)
 
 
 # ----------------------------------------------------------------------------
@@ -327,6 +429,25 @@ def trend_template(m, params):
         return bool(c1 and c2 and c3 and c4 and c5 and c6 and c7)
     except TypeError:
         return False
+
+
+def tlong_b3(m, params):
+    """T-long da regra 1b (B3, A): preço > MM50 > MM200; MM200 não caindo; ≥ 15% acima da mín. 52s;
+    até 30% abaixo da máx. 52s; RS (percentil B3) ≥ 50."""
+    try:
+        return bool(m["Fech"] > m["MM50"] > m["MM200"] and m["MM200"] >= m["MM200_22d"]
+                    and m["Fech"] >= m["Min52s"] * (1 + float(params["BR_AcimaMin52s"]))
+                    and m["Fech"] >= m["Max52s"] * (1 - float(params["BR_AbaixoMax52s"]))
+                    and (m.get("RS_pct") or 0) >= float(params["BR_RSMin"]))
+    except TypeError:
+        return False
+
+
+def busca_detalhes(r, params):
+    """Quem tem fundamentos/opções buscados: TT 8/8 com RS >= RS_MinBusca; na B3 com BR_Tendencia = 1, o T-long."""
+    if r.get("Mercado") == "BR" and float(params.get("BR_Tendencia", 0)) >= 1:
+        return tlong_b3(r, params)
+    return trend_template(r, params) and (r["RS_pct"] or 0) >= float(params["RS_MinBusca"])
 
 
 # ----------------------------------------------------------------------------
@@ -483,11 +604,11 @@ def metricas_dre(serie):
     return out
 
 
-def fundamentos(t, spot, r_retry=2):
+def fundamentos(t, spot, r_retry=2, ysym=None, usa_sec=True):
     import yfinance as yf
     import pandas as pd
     out = {"Ticker": t, "Obs": ""}
-    tk = yf.Ticker(t)
+    tk = yf.Ticker(ysym or t)
     # --- datas de balanço e EPS reportado por trimestre
     eps = []
     nxt = None
@@ -545,9 +666,11 @@ def fundamentos(t, spot, r_retry=2):
         out["Obs"] += f"DRE yahoo: {str(e)[:60]}; "
     sq = {}
     try:
-        sq = sec_trimestres(t)
+        sq = sec_trimestres(t) if usa_sec else {}
     except Exception as e:
         out["Obs"] += f"DRE sec: {str(e)[:60]}; "
+    if not usa_sec:
+        out["Obs"] += "B3: DRE só pelo Yahoo (sem SEC); "
     serie, fonte = junta_dre(sq, yq)
     out["Fonte_DRE"] = fonte
     out["Trim_DRE"] = len(serie)
@@ -580,9 +703,9 @@ MESES = {m: i for i, m in enumerate(
      "September", "October", "November", "December"], 1)}
 
 
-def chain_nasdaq(t):
+def chain_nasdaq(t, assetclass="stocks"):
     import requests
-    url = (f"https://api.nasdaq.com/api/quote/{t}/option-chain?assetclass=stocks"
+    url = (f"https://api.nasdaq.com/api/quote/{t}/option-chain?assetclass={assetclass}"
            "&fromdate=all&todate=undefined&excode=oprac&callput=call&money=all&type=all&limit=0")
     r = requests.get(url, headers=HDR, timeout=25)
     r.raise_for_status()
@@ -630,7 +753,7 @@ def chain_yfinance(t):
     return out, None
 
 
-def analisa_opcoes(t, spot, hv20, params, hoje=None):
+def analisa_opcoes(t, spot, hv20, params, hoje=None, assetclass="stocks"):
     hoje = hoje or dt.date.today()
     r = float(params["TaxaLivreRisco"])
     dte_min, dte_max = int(params["Opt_DTEMin"]), int(params["Opt_DTEMax"])
@@ -638,7 +761,7 @@ def analisa_opcoes(t, spot, hv20, params, hoje=None):
     out = {"Ticker": t, "HV20": hv20, "Obs": ""}
     rows, fonte = [], None
     try:
-        rows, sp = chain_nasdaq(t)
+        rows, sp = chain_nasdaq(t, assetclass)
         fonte = "nasdaq"
         if spot is None:
             spot = sp
@@ -744,7 +867,8 @@ def demo_data(params, n=150, seed=7):
                            "Adj Close": price, "Volume": volu}, index=idx)
         frames[t] = df
         uni.append({"symbol": t, "name": f"Demo Company {i}", "sector": rnd.choice(setores),
-                    "industry": "Demo", "mcap": rnd.uniform(3e8, 5e11), "price": price[-1], "vol": volu[-1]})
+                    "industry": "Demo", "mcap": rnd.uniform(3e8, 5e11), "price": price[-1], "vol": volu[-1],
+                    "mercado": "US", "tipo": "acao", "ysym": t})
     for t in INDICES:
         r = nprnd.normal(0.0004, 0.01, len(idx))
         price = 400 * np.exp(np.cumsum(r))
@@ -863,7 +987,13 @@ def grava_banco(conn, run, precos, fund, opc, hist):
             run_id = cur.fetchone()[0]
             for r in precos:
                 r["run_id"] = run_id
-            cur.execute("delete from public.precos")
+            cur.execute("select 1 from information_schema.columns where table_schema = 'public' "
+                        "and table_name = 'precos' and column_name = 'mercado'")
+            if cur.fetchone() and run.get("mercados"):
+                # só apaga os mercados desta rodada (rodar só a B3 não apaga os EUA)
+                cur.execute("delete from public.precos where mercado = any(%s)", (list(run["mercados"]),))
+            else:
+                cur.execute("delete from public.precos")
             upsert(cur, "precos", precos, ["ticker"])
             upsert(cur, "fundamentos", fund, ["ticker"])
             upsert(cur, "opcoes", opc, ["ticker"])
@@ -928,7 +1058,7 @@ def cache_put(kind, t, d):
 # main
 # ----------------------------------------------------------------------------
 def main():
-    ap = argparse.ArgumentParser(description="Triagem Minervini — mercado americano")
+    ap = argparse.ArgumentParser(description="Triagem Minervini — EUA e B3 (ações e ETFs)")
     ap.add_argument("--demo", action="store_true", help="dados sintéticos, sem internet")
     ap.add_argument("--max", type=int, default=0, help="limita o nº de tickers (teste)")
     ap.add_argument("--skip-fund", action="store_true")
@@ -938,7 +1068,14 @@ def main():
     ap.add_argument("--universo-csv", default="universo_manual.csv",
                     help="CSV alternativo com colunas symbol,name,sector,industry,marketCap,lastsale,volume")
     ap.add_argument("--pausa", type=float, default=0.35, help="pausa entre tickers (s) nas buscas por ticker")
+    ap.add_argument("--mercados", default="us,br",
+                    help="mercados da rodada: us, br ou us,br (padrão). Só os mercados da rodada são substituídos no banco")
+    ap.add_argument("--sem-etf", action="store_true", help="não inclui ETFs (também: param ETF_Incluir = 0)")
     args = ap.parse_args()
+    mercados = [m.strip().upper() for m in args.mercados.split(",") if m.strip()]
+    if not set(mercados) <= {"US", "BR"}:
+        log("ERRO: --mercados aceita us, br ou us,br")
+        sys.exit(1)
 
     try:
         from dotenv import load_dotenv
@@ -965,92 +1102,148 @@ def main():
     rnd = random.Random(1)
 
     # ---------- universo + preços
+    incluir_etf = (not args.sem_etf) and float(params.get("ETF_Incluir", 1)) >= 1
     if args.demo:
+        mercados = ["US"]
         uni, frames = demo_data(params)
         log(f"DEMO: {len(uni)} tickers sintéticos")
     else:
-        csv_manual = args.universo_csv if os.path.exists(args.universo_csv) else None
-        uni = fetch_universo_nasdaq(params, manual_csv=csv_manual)
+        import pandas as pd
+        partes = []
+        if "US" in mercados:
+            csv_manual = args.universo_csv if os.path.exists(args.universo_csv) else None
+            partes.append(fetch_universo_nasdaq(params, manual_csv=csv_manual))
+            if incluir_etf:
+                try:
+                    partes.append(fetch_etf_us(params))
+                except Exception as e:
+                    log(f"aviso: lista de ETFs dos EUA falhou ({str(e)[:80]}) — seguindo sem ETFs dos EUA")
+        if "BR" in mercados:
+            csv_b3 = os.path.join(os.path.dirname(os.path.abspath(__file__)), "universo_b3.csv")
+            try:
+                partes.append(fetch_universo_b3(params, incluir_etf, csv_b3 if os.path.exists(csv_b3) else None))
+            except Exception as e:
+                log(f"aviso: lista da B3 falhou ({str(e)[:80]}) — B3 fica de fora desta rodada")
+                mercados = [m for m in mercados if m != "BR"]
+        uni = pd.concat([x for x in partes if len(x)], ignore_index=True).drop_duplicates("symbol")
         if args.max:
-            uni = uni.sort_values("mcap", ascending=False).head(args.max).reset_index(drop=True)
-            log(f"--max: usando {len(uni)} tickers (maiores por market cap)")
-        tickers = uni["symbol"].tolist()
-        log(f"Baixando preços de {len(tickers)} tickers + índices...")
-        frames = download_precos(tickers + INDICES)
-    meta = {r.symbol: r for r in uni.itertuples(index=False)}
+            # --max N: as N maiores de cada mercado (ETFs não têm market cap → entram depois das ações)
+            uni = (uni.sort_values(["mercado", "mcap"], ascending=[True, False], na_position="last")
+                   .groupby("mercado", group_keys=False).head(args.max).reset_index(drop=True))
+            log(f"--max: usando {len(uni)} tickers (as {args.max} maiores de cada mercado)")
+        ysyms = uni["ysym"].tolist()
+        idx_br = list(INDICES_BR) if "BR" in mercados else []
+        log(f"Baixando preços de {len(ysyms)} tickers + índices...")
+        frames = download_precos(ysyms + INDICES + idx_br)
+    meta = {r.ysym: r for r in uni.itertuples(index=False)}
 
     # ---------- métricas
     rows = []
-    for t, df in frames.items():
-        if t in INDICES:
+    idx_todos = set(INDICES) | set(INDICES_BR)
+    for ys, df in frames.items():
+        if ys in idx_todos:
             continue
-        m = metricas(t, df, params)
-        if m is None or m["ADV_M"] is None or m["ADV_M"] < float(params["ADVMin_M"]):
+        mt = meta.get(ys)
+        if mt is None:
             continue
-        mt = meta.get(t)
-        m["Nome"] = getattr(mt, "name", "") if mt is not None else ""
-        m["Setor"] = getattr(mt, "sector", "") if mt is not None else ""
-        m["Industria"] = getattr(mt, "industry", "") if mt is not None else ""
-        mc = getattr(mt, "mcap", None) if mt is not None else None
+        mkt = getattr(mt, "mercado", "US")
+        adv_min = float(params["ADVMin_BR_M"] if mkt == "BR" else params["ADVMin_M"])
+        m = metricas(mt.symbol, df, params)
+        if m is None or m["ADV_M"] is None or m["ADV_M"] < adv_min:
+            continue
+        m["Mercado"], m["Tipo"], m["_ysym"] = mkt, getattr(mt, "tipo", "acao"), ys
+        m["Nome"] = getattr(mt, "name", "") or ""
+        m["Setor"] = getattr(mt, "sector", "") or ""
+        m["Industria"] = getattr(mt, "industry", "") or ""
+        mc = to_float(getattr(mt, "mcap", None))
         m["MarketCap_M"] = (mc / 1e6) if mc else None
         rows.append(m)
-    log(f"Universo após liquidez (ADV >= {params['ADVMin_M']:g} M): {len(rows)}")
+    for mk in mercados:
+        n_a = sum(1 for r in rows if r["Mercado"] == mk and r["Tipo"] == "acao")
+        n_e = sum(1 for r in rows if r["Mercado"] == mk and r["Tipo"] == "etf")
+        log(f"Universo {mk} após liquidez: {n_a} ações + {n_e} ETFs")
     if not rows:
         log("Nada a gravar.")
         sys.exit(0)
-    valid = sorted([r for r in rows if r["RS_bruto"] is not None], key=lambda r: r["RS_bruto"])
-    nv = len(valid)
-    for i, r in enumerate(valid):
-        r["RS_pct"] = max(1, min(99, int(round(99 * (i + 1) / nv))))
+    # RS (A): percentil por mercado, só entre ações. ETF é encaixado na distribuição das ações
+    # do seu mercado, sem mudar o RS delas. Moedas diferentes → nunca misturar EUA e B3.
+    import bisect
+    for mk in mercados:
+        acoes = sorted([r for r in rows if r["Mercado"] == mk and r["Tipo"] == "acao" and r["RS_bruto"] is not None],
+                       key=lambda r: r["RS_bruto"])
+        nv = len(acoes)
+        if nv == 0:
+            continue
+        for i, r in enumerate(acoes):
+            r["RS_pct"] = max(1, min(99, int(round(99 * (i + 1) / nv))))
+        base = [r["RS_bruto"] for r in acoes]
+        for r in rows:
+            if r["Mercado"] == mk and r["Tipo"] == "etf" and r["RS_bruto"] is not None:
+                pos = bisect.bisect_right(base, r["RS_bruto"])
+                r["RS_pct"] = max(1, min(99, int(round(99 * pos / nv))))
     for r in rows:
         r.setdefault("RS_pct", None)
-        r["TT_script"] = "S" if (trend_template(r, params) and (r["RS_pct"] or 0) >= float(params["RS_MinBusca"])) else "N"
+        r["TT_script"] = "S" if busca_detalhes(r, params) else "N"
     rows.sort(key=lambda r: (-(r["RS_pct"] or 0), r["Ticker"]))
     rows = rows[:MAX_UNIVERSO]
-    aprov = [r for r in rows if r["TT_script"] == "S"][: int(params["MaxBusca"])]
-    log(f"Trend Template 8/8 com RS >= {params['RS_MinBusca']:g}: {len(aprov)} (fundamentos e opções serão buscados)")
+    # MaxBusca vale por mercado (o RS da B3 não compete com o dos EUA)
+    aprov = [r for mk in ("US", "BR") for r in
+             [x for x in rows if x["TT_script"] == "S" and x.get("Mercado", "US") == mk][: int(params["MaxBusca"])]]
+    log(f"Em tendência (EUA: TT 8/8 com RS >= {params['RS_MinBusca']:g}; B3: "
+        f"{'T-long' if float(params.get('BR_Tendencia', 0)) >= 1 else 'TT 8/8'}): {len(aprov)} (fundamentos e opções serão buscados)")
+    aprov_fund = [r for r in aprov if r.get("Tipo", "acao") == "acao"]       # ETF não tem fundamentos
+    aprov_opc = [r for r in aprov if r.get("Mercado", "US") == "US"]          # B3: sem fonte gratuita de opções
 
     # ---------- fundamentos
     fund_rows = []
     if not args.skip_fund:
-        for i, r in enumerate(aprov, 1):
+        for i, r in enumerate(aprov_fund, 1):
             f = cache_get("fund", r["Ticker"]) if not args.demo else None
             if f is None:
-                f = demo_fund(r["Ticker"], r["Fech"], rnd) if args.demo else fundamentos(r["Ticker"], r["Fech"])
+                f = demo_fund(r["Ticker"], r["Fech"], rnd) if args.demo else \
+                    fundamentos(r["Ticker"], r["Fech"], ysym=r.get("_ysym"), usa_sec=(r.get("Mercado", "US") == "US"))
                 cache_put("fund", r["Ticker"], f)
                 if not args.demo:
                     time.sleep(args.pausa)
             fund_rows.append(f)
             if i % 25 == 0:
-                log(f"  fundamentos: {i}/{len(aprov)}")
+                log(f"  fundamentos: {i}/{len(aprov_fund)}")
         log(f"Fundamentos: {len(fund_rows)}")
 
     # ---------- opções
     opc_rows = []
     if not args.skip_opcoes:
-        for i, r in enumerate(aprov, 1):
+        for i, r in enumerate(aprov_opc, 1):
             o = cache_get("opc", r["Ticker"]) if not args.demo else None
             if o is None:
                 if args.demo:
                     o = demo_opc(r["Ticker"], r["Fech"], r["HV20"] or 0.3, params, rnd)
                 else:
-                    o = analisa_opcoes(r["Ticker"], r["Fech"], r["HV20"], params)
+                    o = analisa_opcoes(r["Ticker"], r["Fech"], r["HV20"], params,
+                                       assetclass="etf" if r.get("Tipo") == "etf" else "stocks")
                     time.sleep(args.pausa)
                 cache_put("opc", r["Ticker"], o)
             opc_rows.append(o)
             if i % 25 == 0:
-                log(f"  opções: {i}/{len(aprov)}")
+                log(f"  opções: {i}/{len(aprov_opc)}")
         log(f"Opções: {len(opc_rows)}")
 
     # ---------- mercado
-    mercado = {"pct_tt7": (sum(1 for r in rows if trend_template(r, params)) / len(rows)) if rows else None}
-    for t in INDICES:
-        if t in frames:
-            m = metricas(t, frames[t], params)
+    def pct_tt(mk):
+        a = [r for r in rows if r["Mercado"] == mk and r["Tipo"] == "acao"]
+        return (sum(1 for r in a if trend_template(r, params)) / len(a)) if a else None
+    # pct_tt7 = só ações dos EUA (mantém o termômetro como era); pct_tt7_br = só ações da B3
+    mercado = {"pct_tt7": pct_tt("US"), "pct_tt7_br": pct_tt("BR"), "mercados": mercados}
+    for ys in INDICES + list(INDICES_BR):
+        if ys in frames:
+            m = metricas(ys, frames[ys], params)
             if m:
-                mercado[t] = {k.lower(): nz(m[k], 4) for k in ("Fech", "MM50", "MM200", "Max52s", "Ret3m", "Ret12m")}
+                mercado[INDICES_BR.get(ys, ys)] = {k.lower(): nz(m[k], 4)
+                                                   for k in ("Fech", "MM50", "MM200", "Max52s", "Ret3m", "Ret12m")}
+    if mercado["pct_tt7"] is None:
+        mercado.pop("pct_tt7")
     run = {"n_fonte": int(len(uni)), "n_universo": len(rows), "n_buscados": len(aprov), "mercado": mercado,
-           "obs": "demo" if args.demo else None}
+           "mercados": mercados, "obs": "demo" if args.demo else None}
 
     buscados = {r["Ticker"] for r in aprov}
     precos_db = [dict(para_db(r, COLS_PRECOS), buscado=(r["Ticker"] in buscados)) for r in rows]
