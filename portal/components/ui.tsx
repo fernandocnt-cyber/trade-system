@@ -176,3 +176,36 @@ export function Estoc({ r }: { r: any }) {
   if (r.stoch_sobrevendido) return <span title={title}><Badge tone="ok">{v}</Badge></span>;
   return <span title={title} className={r.stoch_sobrecomprado ? "warn" : ""}>{v}</span>;
 }
+
+// ---------------------------------------------------------------- gráfico e seleção pessoal
+export function Grafico({ t }: { t: string }) {
+  return <a className="btn ghost sm" href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(t)}`} target="_blank" rel="noreferrer">gráfico</a>;
+}
+
+// Lista pessoal (tabela `selecao`, tela Candidatas): ★ em qualquer tela inclui ou tira a ação.
+export function useSelecao() {
+  const [set, setSet] = useState<Set<string>>(new Set());
+  const load = useCallback(async () => {
+    const { supa } = await import("@/lib/supabase/client");
+    const { data } = await supa().from("selecao").select("ticker");
+    setSet(new Set(((data as any[]) || []).map((r) => r.ticker)));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const toggle = useCallback(async (t: string) => {
+    const { supa } = await import("@/lib/supabase/client");
+    const tem = set.has(t);
+    setSet((s) => { const n = new Set(s); tem ? n.delete(t) : n.add(t); return n; });
+    const { error } = tem ? await supa().from("selecao").delete().eq("ticker", t) : await supa().from("selecao").insert({ ticker: t });
+    if (error) load();
+  }, [set, load]);
+  return { has: (t: string) => set.has(t), toggle, n: set.size, tickers: set, reload: load };
+}
+
+export function Estrela({ t, sel }: { t: string; sel: ReturnType<typeof useSelecao> }) {
+  const on = sel.has(t);
+  return (
+    <button className={`star ${on ? "on" : ""}`} title={on ? "Tirar de Candidatas" : "Isolar em Candidatas"} aria-pressed={on} onClick={() => sel.toggle(t)}>
+      {on ? "★" : "☆"}
+    </button>
+  );
+}

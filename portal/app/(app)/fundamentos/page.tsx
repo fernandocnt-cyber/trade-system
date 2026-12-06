@@ -1,15 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { supa } from "@/lib/supabase/client";
-import { Bool, Col, Msg, Table, useData } from "@/components/ui";
+import { Bool, Col, Estrela, Grafico, Msg, Table, useData, useSelecao } from "@/components/ui";
 import { date, num, pct } from "@/lib/fmt";
 
 // Filtros SEPA (M = Minervini · A = adaptação nossa). Todos os marcados precisam passar.
 type Filtro = { key: string; label: string; title: string; test: (r: any) => boolean };
 
 export default function Fundamentos() {
+  const sel = useSelecao();
   const q = useData(async () => {
     const [f, p, pr] = await Promise.all([
       supa().from("v_fund").select("*"),
@@ -56,6 +56,7 @@ export default function Fundamentos() {
   const seq = (n: any, max: any) => (n === null || n === undefined ? "—" : <span className={n >= n33 ? "ok" : n === 0 && max > 0 ? "bad" : ""} title={`${n} de ${max ?? 0} trimestres avaliáveis`}>{n}/{n33}</span>);
   const g = (v: any) => <span className={v === null || v === undefined ? "" : v >= (par.EPS_CrescMin ?? 0.25) ? "ok" : v < 0 ? "bad" : ""}>{pct(v, 0)}</span>;
   const cols: Col[] = [
+    { key: "star", label: "★", align: "center", sortValue: (r) => sel.has(r.ticker), render: (r) => <Estrela t={r.ticker} sel={sel} />, title: "Isolar em Candidatas" },
     { key: "ticker", label: "Ticker", render: (r) => <b>{r.ticker}</b> },
     { key: "setor", label: "Setor", render: (r) => <span className="muted">{(r.setor || "").slice(0, 22)}</span> },
     { key: "rs_pct", label: "RS", align: "right" },
@@ -75,7 +76,7 @@ export default function Fundamentos() {
     { key: "f_est", label: "Estim. ↑", align: "center", render: (r) => <Bool v={r.estrev_0y_30d === null && r.estrev_up30 === null ? null : r.f_est} />, title: "Estimativa do ano revisada para cima em 30 dias" },
     { key: "dias_balanco", label: "Balanço", align: "right", render: (r) => (r.prox_balanco ? <span className={r.alerta_balanco ? "warn" : ""} title={date(r.prox_balanco)}>{r.dias_balanco} d</span> : "—") },
     { key: "fonte_dre", label: "Fonte", render: (r) => <span className="muted small" title={`${r.trim_dre ?? "?"} trimestres de DRE`}>{r.fonte_dre || "—"}</span> },
-    { key: "acao", label: "", render: (r) => <Link href={`/candidatas#${r.ticker}`}>ver →</Link> },
+    { key: "acao", label: "", render: (r) => <Grafico t={r.ticker} /> },
   ];
 
   return (

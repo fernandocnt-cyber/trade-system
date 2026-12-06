@@ -41,7 +41,7 @@ export default function Mercado() {
     ...(f.n_tt8_sobrevendido !== undefined ? [{ l: "  …com estocástico sobrevendido", v: f.n_tt8_sobrevendido }] : []),
     { l: "Fundamentos com nota ≥ mínimo", v: f.n_fund_ok },
     { l: "Opções líquidas (spread, OI, vencimento)", v: f.n_opc_ok },
-    { l: "CANDIDATAS", v: f.n_candidatas, final: true },
+    { l: "PASSAM EM TUDO", v: f.n_candidatas, final: true },
   ];
   const maxV = Math.max(1, f.n_universo || 1);
 
@@ -52,7 +52,7 @@ export default function Mercado() {
           <h1>Mercado e funil</h1>
           <p>Última triagem: {dateTime(f.executado_em)}{horas !== null && horas > 30 ? " — desatualizada" : ""}</p>
         </div>
-        <Link className="btn" href="/candidatas">Ver candidatas →</Link>
+        <Link className="btn" href="/melhores">Ver melhores →</Link>
       </div>
       <Msg error={funil.error || livro.error} loading={funil.loading} />
       {horas !== null && horas > 30 && (
@@ -125,10 +125,10 @@ export default function Mercado() {
           <p className="small">A triagem roda sozinha no PC (seg–sex, a partir de <b>Triagem_HoraAuto</b>) ou pelo botão <b>Atualizar triagem</b>. Confira o funil e o ambiente aqui.</p>
         </Card>
         <Card title="2 · Análise">
-          <p className="small">Em <Link href="/melhores">Melhores</Link>, veja quem passa em técnica, fundamentos e opções ao mesmo tempo; detalhe em <Link href="/candidatas">Candidatas</Link> e <Link href="/fundamentos">Fundamentos</Link>.</p>
+          <p className="small">Em <Link href="/melhores">Melhores</Link>, procure as ações em tendência com bons fundamentos e em recuo (estocástico). Toque na ☆ das mais interessantes para isolá-las em <Link href="/candidatas">Candidatas</Link>.</p>
         </Card>
         <Card title="3 · Gráfico">
-          <p className="small">Abra o gráfico das melhores (botão <b>gráfico</b>): a base existe? O pivot está perto? A decisão de entrada é sua, fora do portal.</p>
+          <p className="small">Em Candidatas, abra o gráfico de cada uma (botão <b>gráfico</b>): a base existe? O pivot está perto? A decisão de entrada é sua, fora do portal.</p>
         </Card>
       </div>
     </>

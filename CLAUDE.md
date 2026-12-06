@@ -43,7 +43,7 @@ scripts/triagem_us.py  ──(pós-mercado, no PC dele)──►  Supabase (Post
 | SEC | `SEC_USER_AGENT` no `scripts/.env` ("Nome email"), exigido pela SEC para baixar receita/lucro trimestrais |
 
 O conector do Supabase/Vercel no Claude pode estar ligado à conta da Conartes; confirmar a org/time antes de
-qualquer operação. Migrações estão em `db/migrations/` (001→008), na ordem. Cada uma precisa ser aplicada antes de a triagem
+qualquer operação. Migrações estão em `db/migrations/` (001→009), na ordem. Cada uma precisa ser aplicada antes de a triagem
 gravar as colunas novas (o script ignora colunas que ainda não existem e avisa no log).
 
 ## Comandos
@@ -71,6 +71,9 @@ aviso; o script registra falhas em `obs` e segue. Há cache diário em `scripts/
   Simplificado em 06/12 (revisão do Fernando): saíram as telas Bases/VCP, Radar, Calculadora, Fases e o quadro de Tiers;
   as tabelas e views (`vcp`, `radar`, `livro`, `tiers`, `v_vcp`, `v_livro`) ficaram no banco, sem apagar dados.
   Triagem mostra só TT 8/8. Nova tela Melhores (técnica + fundamentos + opções numa linha).
+  Ajuste 06/12 (PR 7; migração 009): Melhores = ações em tendência (TT 1–7) com nota técnica (0–10, A), nota de
+  fundamentos e estocástico, filtros TT 8/8 / bons fundamentos / em recuo / virando / opções; botão gráfico em todas
+  as telas; Candidatas virou a lista pessoal dele (tabela `selecao`, ★ em Triagem/Fundamentos/Melhores).
   Tela Fundamentos (SEPA) com filtros adicionada em 05/12 (PR; migração 006).
   Estocástico lento de 8 nas telas Triagem/Candidatas em 06/12 (PR; migração 007).
   Botão "Atualizar triagem" em Mercado em 06/12 (PR; migração 008): o portal grava um pedido em `triagem_pedidos`;
