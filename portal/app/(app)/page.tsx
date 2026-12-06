@@ -5,17 +5,15 @@ import { useCallback } from "react";
 import AtualizarTriagem from "@/components/atualizar-triagem";
 import { supa } from "@/lib/supabase/client";
 import { Badge, Card, Msg, Stat, useData } from "@/components/ui";
-import { dateTime, int, num, pct, usd } from "@/lib/fmt";
+import { dateTime, int, num, pct } from "@/lib/fmt";
 
 export default function Mercado() {
   const funil = useData(async () => await supa().from("v_funil").select("*").maybeSingle());
-  const livro = useData(async () => await supa().from("v_livro").select("*").eq("id", "EUA").maybeSingle());
   const params = useData(async () => await supa().from("v_params").select("key,value").in("key", ["Mkt_PctTT_Bom", "Mkt_PctTT_Ruim"]));
 
-  const recarrega = useCallback(() => { funil.reload(); livro.reload(); }, [funil.reload, livro.reload]);
+  const recarrega = useCallback(() => { funil.reload(); }, [funil.reload]);
 
   const f: any = funil.data || {};
-  const l: any = livro.data || {};
   const p: Record<string, number> = Object.fromEntries((params.data || []).map((r: any) => [r.key, Number(r.value)]));
   const m = f.mercado || {};
   // termômetro: % das ações dos EUA no TT 1–7 (o script grava pct_tt7 só com ações dos EUA; B3 e ETFs ficam fora)
@@ -27,10 +25,10 @@ export default function Mercado() {
   let amb: { tone: any; text: string } = { tone: "neutral", text: "sem dados" };
   if (f.n_universo) {
     if (spyAcima50 && spyAcima200 && pctTT >= (p.Mkt_PctTT_Bom ?? 0.15))
-      amb = { tone: "ok", text: "CONSTRUTIVO — fases 2–4 liberadas pelo feedback da carteira" };
+      amb = { tone: "ok", text: "CONSTRUTIVO — índice acima das médias e muitas ações em tendência" };
     else if (spyAcima50 === false && pctTT < (p.Mkt_PctTT_Ruim ?? 0.08))
-      amb = { tone: "bad", text: "DEFENSIVO — fase 0/1, só pilotos" };
-    else amb = { tone: "warn", text: "NEUTRO — deixe os líderes e a carteira decidirem a fase" };
+      amb = { tone: "bad", text: "DEFENSIVO — índice abaixo da MM50 e poucas ações em tendência" };
+    else amb = { tone: "warn", text: "NEUTRO — deixe os líderes decidirem" };
   }
   const horas = f.executado_em ? (Date.now() - new Date(f.executado_em).getTime()) / 36e5 : null;
 
@@ -56,12 +54,12 @@ export default function Mercado() {
     <>
       <div className="page-h">
         <div>
-          <h1>Mercado e funil</h1>
+          <h1>Mercado</h1>
           <p>Última triagem: {dateTime(f.executado_em)}{horas !== null && horas > 30 ? " — desatualizada" : ""}</p>
         </div>
         <Link className="btn" href="/melhores">Ver melhores →</Link>
       </div>
-      <Msg error={funil.error || livro.error} loading={funil.loading} />
+      <Msg error={funil.error} loading={funil.loading} />
       {horas !== null && horas > 30 && (
         <div className="alert warn">A triagem tem mais de 30 horas. Use <b>Atualizar triagem</b> abaixo (ou rode <b>atualizar.bat</b> no PC) depois do fechamento.</div>
       )}
@@ -71,17 +69,12 @@ export default function Mercado() {
       <div style={{ marginBottom: 14 }}>
         <AtualizarTriagem onConcluida={recarrega} />
       </div>
-      {l.parar_dia && <div className="alert bad">Limite de perda do DIA atingido — encerre o dia.</div>}
-      {l.parar_semana && <div className="alert bad">Limite SEMANAL atingido — semana seguinte só na fase 1.</div>}
-      {l.parar_mes && <div className="alert bad">Limite MENSAL atingido — sem novas entradas até o fim do mês.</div>}
-      {l.alerta_dd && <div className="alert bad">Drawdown: {l.alerta_dd}</div>}
-      {l.sweep && <div className="alert ok">O livro dobrou: mova 1/3 do total para a carteira Segura (regra C3).</div>}
 
       <div className="grid g4" style={{ marginBottom: 14 }}>
         <Stat label="Ambiente (leitura)" value={<Badge tone={amb.tone}>{amb.text.split(" — ")[0]}</Badge>} sub={amb.text.split(" — ")[1]} />
         <Stat label="% do universo no Trend Template" value={pct(pctTT)} sub={`${int(f.n_tt7)} de ${int(f.n_universo)}`} />
-        <Stat label="Fase do livro EUA" value={`${l.fase ?? "—"} · ${l.fase_nome ?? ""}`} sub={l.sugestao_fase} tone="hl" />
-        <Stat label="Tamanho do trade (tier A)" value={usd(l.tamanho_tier_a)} sub={`R = ${usd(l.r_valor)} · fator ${num(l.fase_fator, 2)}`} />
+        <Stat label="Trend Template 8/8" value={int(f.n_tt8)} sub={`${int(f.n_rs_alvo)} com RS no alvo`} tone="hl" />
+        <Stat label="Passam em tudo" value={int(f.n_candidatas)} sub="TT 8/8 + fundamentos + opções" />
       </div>
 
       <div className="grid g2">
