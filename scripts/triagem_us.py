@@ -956,6 +956,11 @@ def main():
     t0 = time.time()
     conn = None if args.dry_run else conecta(url)
     params = read_params(conn)
+    if conn is not None:
+        # a busca leva de 20 min a horas (PC pode hibernar); a conexão ociosa cai.
+        # Fecha aqui e reabre só na hora de gravar.
+        conn.close()
+        conn = None
     log("Parâmetros: " + ", ".join(f"{k}={v:g}" if isinstance(v, (int, float)) else f"{k}={v}" for k, v in params.items()))
     rnd = random.Random(1)
 
@@ -1065,6 +1070,7 @@ def main():
             _json.dump({k: run[k] for k in ("n_fonte", "n_universo", "n_buscados", "mercado")}, fh)
         log(f"Mercado: {mercado}")
     else:
+        conn = conecta(url)
         run_id = grava_banco(conn, run, precos_db, fund_db, opc_db, hist_db)
         conn.close()
         log(f"Gravado no banco (execução #{run_id}).")
