@@ -134,7 +134,8 @@ def read_params(conn):
     if conn is None:
         return p
     with conn.cursor() as cur:
-        cur.execute("select key, value from public.params")
+        # public.p() já devolve o valor neutro quando o parâmetro está desligado no portal (migração 011)
+        cur.execute("select key, public.p(key) from public.params")
         for k, v in cur.fetchall():
             p[k] = float(v)
     return p

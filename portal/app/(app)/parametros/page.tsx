@@ -31,12 +31,19 @@ export default function Parametros() {
     setMsg({ tone: "ok", text: `${pend} parâmetro(s) salvo(s). O funil já reflete os novos valores; os marcados “lido pelo script” valem a partir da próxima triagem.` });
     q.reload();
   }
+  async function ligar(key: string, ativo: boolean) {
+    const { error } = await supa().from("params").update({ ativo, updated_at: new Date().toISOString() }).eq("key", key);
+    setMsg(error ? { tone: "bad", text: `${key}: ${error.message}` }
+      : { tone: "ok", text: `${key} ${ativo ? "ligado" : "desligado"}. O funil já reflete; os marcados “lido pelo script” valem a partir da próxima triagem.` });
+    q.reload();
+  }
+
   return (
     <>
       <div className="page-h">
         <div>
           <h1>Parâmetros</h1>
-          <p>(M) = regra de Minervini · (A) = adaptação. Mudanças recalculam triagem, candidatas e limites na hora.</p>
+          <p>(M) = regra de Minervini · (A) = adaptação. O botão on/off liga ou desliga cada filtro: desligado, ele deixa de cortar ações (o valor fica guardado). Mudanças recalculam triagem, candidatas e limites na hora.</p>
         </div>
         <button onClick={salvar} disabled={!pend}>Salvar {pend ? `(${pend})` : ""}</button>
       </div>
@@ -50,7 +57,14 @@ export default function Parametros() {
                 {ps.map((p) => {
                   const atual = edit[p.key] !== undefined ? edit[p.key] : Number(p.value);
                   return (
-                    <tr key={p.key}>
+                    <tr key={p.key} className={p.ativo === false ? "dim" : ""}>
+                      <td style={{ width: 64 }}>
+                        {p.neutro === null || p.neutro === undefined
+                          ? <span className="muted small" title="Valor de cálculo: não tem como desligar">—</span>
+                          : <button className={`liga ${p.ativo === false ? "" : "on"}`} aria-pressed={p.ativo !== false}
+                              title={p.ativo === false ? "Desligado: o filtro não se aplica. Toque para ligar." : "Ligado. Toque para desligar este filtro."}
+                              onClick={() => ligar(p.key, p.ativo === false)}>{p.ativo === false ? "off" : "on"}</button>}
+                      </td>
                       <td style={{ width: 120 }}>
                         <NumInput value={atual} pctMode={p.fmt === "pct"} step={p.fmt === "int" ? "1" : "any"}
                           onChange={(v) => setEdit((e) => ({ ...e, [p.key]: v }))} />

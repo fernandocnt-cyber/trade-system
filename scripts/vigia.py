@@ -81,7 +81,7 @@ def tem_tabela(url):
 def pedido_agenda(url):
     """Cria o pedido diário se: seg–sex, já passou de Triagem_HoraAuto, e hoje ainda não teve triagem nem pedido."""
     agora = dt.datetime.now()
-    r = sql(url, "select value from public.params where key = 'Triagem_HoraAuto'", fetch=True)
+    r = sql(url, "select public.p('Triagem_HoraAuto') as value", fetch=True)
     hora = int(float(r[0][0])) if r else 0
     if hora <= 0 or agora.weekday() >= 5 or agora.hour < hora:
         return

@@ -140,3 +140,7 @@ button.sm, .btn.sm { padding: 3px 9px; font-size: 12px; }
 /* ★ da lista pessoal (Candidatas) */
 button.star { background: none; border: 0; padding: 0 4px; font-size: 18px; line-height: 1; color: var(--muted, #888); cursor: pointer; min-height: 0; box-shadow: none; }
 button.star.on { color: var(--warn); }
+
+/* liga/desliga dos parâmetros */
+button.liga { min-width: 46px; padding: 3px 8px; font-size: 12px; font-weight: 600; border-radius: 12px; background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
+button.liga.on { background: var(--okbg); color: var(--ok); border-color: var(--ok); }
