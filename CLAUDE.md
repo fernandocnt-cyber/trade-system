@@ -74,6 +74,6 @@ aviso; o script registra falhas em `obs` e segue. Há cache diário em `scripts/
   `scripts/vigia.py`, agendado no PC a cada 2 min (`instalar_vigia.bat`), roda a triagem e devolve status/log.
   O vigia também faz a rodada diária seg–sex a partir de `Triagem_HoraAuto` (19h).
 - Primeira triagem real carregada em 03/12 (universo parcial de 398 ações no banco; o funil registra 1.776).
-- Script ainda **não instalado** no PC dele.
+- Script instalado no PC dele em 06/12 (carga completa ok). Migração 008 aplicada em 06/12; falta rodar `instalar_vigia.bat` no PC.
 - Pendências e próxima etapa: `docs/roadmap.md`. A mais imediata: **filtro de esticamento** (ele notou que o funil
   só trazia ações esticadas) — proposta feita, aguardando o ok dele.
