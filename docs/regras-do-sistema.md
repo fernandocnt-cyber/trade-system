@@ -33,6 +33,12 @@ Parâmetros numéricos editáveis ficam na tabela `params` (tela Parâmetros do 
   anterior (evita sazonalidade). Sem dados suficientes → "—", não "não".
   Fontes: receita e lucro trimestrais pela SEC (10-Q/10-K, 8+ trimestres) com o Yahoo no trimestre recém-divulgado;
   EPS, surpresas e estimativas pelo Yahoo. Empresas estrangeiras (20-F) não têm trimestres na SEC → só Yahoo.
+- **S3c** Estocástico lento de 8 (A — critério do Fernando; osciladores não fazem parte do método de Minervini):
+  %K rápido de 8 períodos [(fech − mínima de 8) ÷ (máxima de 8 − mínima de 8)], %K lento = média de 3 do %K rápido,
+  %D = média de 3 do %K lento (`Stoch_N`, `Stoch_SuavK`, `Stoch_SuavD`, lidos pelo script). Sobrevendido = %K lento
+  ≤ 20 (`Stoch_Sobrevendido`); sobrecomprado ≥ 80 (`Stoch_Sobrecomprado`); "virando para cima" = %K subiu desde
+  ontem e está acima do %D. Só informa e filtra (Triagem e Candidatas): não muda o Trend Template, a nota nem
+  quem é candidata. Uso: achar bons ativos recuando dentro da tendência.
 - **S4** Catalisador identificado e escrito no radar (M).
 - **S5** Base: só 1ª–3ª base do Estágio 2; profundidade ≤ 35% (≤ 50% em bear). Setups: VCP, flat base (≤ 10–15%), 3C,
   low cheat, double bottom com undercut, power play (M). Pegada registrada (ex.: 8S 22/11/4 3T).

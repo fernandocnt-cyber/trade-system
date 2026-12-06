@@ -162,3 +162,17 @@ export function NumInput({ value, onChange, step = "any", pctMode = false, place
     />
   );
 }
+
+// ---------------------------------------------------------------- estocástico lento (A)
+// Mostra o %K lento; verde = sobrevendido, amarelo = sobrecomprado, ↑ = virando para cima (%K subiu e está acima do %D).
+export function Estoc({ r }: { r: any }) {
+  const k = r.stoch_k;
+  if (k === null || k === undefined) return <span className="muted">—</span>;
+  const f = (x: any) => (x === null || x === undefined ? "—" : Number(x).toFixed(0));
+  const title = `%K lento ${f(k)} · %D ${f(r.stoch_d)} · %K ontem ${f(r.stoch_k_ant)}`
+    + (r.stoch_sobrevendido ? " · sobrevendido" : r.stoch_sobrecomprado ? " · sobrecomprado" : "")
+    + (r.stoch_virando ? " · virando para cima" : "");
+  const v = <>{f(k)}{r.stoch_virando ? " ↑" : ""}</>;
+  if (r.stoch_sobrevendido) return <span title={title}><Badge tone="ok">{v}</Badge></span>;
+  return <span title={title} className={r.stoch_sobrecomprado ? "warn" : ""}>{v}</span>;
+}

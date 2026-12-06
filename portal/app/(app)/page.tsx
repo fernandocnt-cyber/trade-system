@@ -34,6 +34,7 @@ export default function Mercado() {
     { l: "Trend Template — critérios 1 a 7", v: f.n_tt7 },
     { l: "Trend Template 8/8 (com RS mínimo)", v: f.n_tt8 },
     { l: "  …com RS no alvo", v: f.n_rs_alvo },
+    ...(f.n_tt8_sobrevendido !== undefined ? [{ l: "  …com estocástico sobrevendido", v: f.n_tt8_sobrevendido }] : []),
     { l: "Fundamentos com nota ≥ mínimo", v: f.n_fund_ok },
     { l: "Opções líquidas (spread, OI, vencimento)", v: f.n_opc_ok },
     { l: "CANDIDATAS", v: f.n_candidatas, final: true },

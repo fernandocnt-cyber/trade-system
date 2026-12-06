@@ -48,6 +48,7 @@ COLS_PRECOS = [
     "MM50", "MM150", "MM200", "MM200_22d", "MM200_84d", "Max52s", "Min52s",
     "VolMed50", "VolHoje", "ADV_M", "Ret3m", "Ret6m", "Ret9m", "Ret12m",
     "RS_bruto", "RS_pct", "HV20", "ATR14_pct", "UpDownVol50",
+    "Stoch_K", "Stoch_D", "Stoch_K_ant",
     "TT_script", "Fund_buscado", "Opc_buscado",
 ]
 COLS_FUND = [
@@ -81,6 +82,7 @@ PARAM_DEFAULTS = {
     "RS_Min": 90, "RS_Alvo": 97, "RS_MinBusca": 80, "MaxBusca": 400,
     "Opt_DTEMin": 60, "Opt_DTEMax": 120, "Opt_DeltaAlvo": 0.70,
     "TaxaLivreRisco": 0.04,
+    "Stoch_N": 8, "Stoch_SuavK": 3, "Stoch_SuavD": 3,
 }
 
 INDICES = ["SPY", "QQQ", "IWM"]
@@ -278,6 +280,8 @@ def metricas(t, df, params):
     upv = float(v50[chg > 0].sum())
     dnv = float(v50[chg < 0].sum())
     udr = upv / dnv if dnv > 0 else None
+    sk, sd, sk_ant = estocastico_lento(h, l, c, int(params["Stoch_N"]),
+                                       int(params["Stoch_SuavK"]), int(params["Stoch_SuavD"]))
     r3, r6, r9, r12 = ret(63), ret(126), ret(189), ret(252)
     rs_bruto = None
     if None not in (r3, r6, r9, r12):
@@ -290,7 +294,25 @@ def metricas(t, df, params):
         "Max52s": hi52, "Min52s": lo52, "VolMed50": volmed50, "VolHoje": float(v.iloc[-1]),
         "ADV_M": adv, "Ret3m": r3, "Ret6m": r6, "Ret9m": r9, "Ret12m": r12,
         "RS_bruto": rs_bruto, "HV20": hv20, "ATR14_pct": atr14, "UpDownVol50": udr,
+        "Stoch_K": sk, "Stoch_D": sd, "Stoch_K_ant": sk_ant,
     }
+
+
+def estocastico_lento(h, l, c, n=8, suav_k=3, suav_d=3):
+    """Estocástico lento (Lane), escala 0–100.
+    %K rápido = (fech − mínima de n) ÷ (máxima de n − mínima de n) × 100
+    %K lento  = média simples de suav_k períodos do %K rápido
+    %D lento  = média simples de suav_d períodos do %K lento
+    Devolve (%K lento hoje, %D lento hoje, %K lento ontem)."""
+    lo = l.rolling(n).min()
+    hi = h.rolling(n).max()
+    rng = (hi - lo).where(lambda x: x > 0)
+    k_rap = ((c - lo) / rng * 100).fillna(50.0)  # dias sem amplitude (raro) = neutro
+    k_rap = k_rap.where(lo.notna())
+    k = k_rap.rolling(suav_k).mean()
+    d = k.rolling(suav_d).mean()
+    val = lambda s, i: float(s.iloc[i]) if len(s) >= -i and s.iloc[i] == s.iloc[i] else None
+    return val(k, -1), val(d, -1), val(k, -2)
 
 
 def trend_template(m, params):
