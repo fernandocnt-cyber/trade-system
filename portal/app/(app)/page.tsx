@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useCallback } from "react";
+import AtualizarTriagem from "@/components/atualizar-triagem";
 import { supa } from "@/lib/supabase/client";
 import { Badge, Card, Msg, Stat, useData } from "@/components/ui";
 import { dateTime, int, num, pct, usd } from "@/lib/fmt";
@@ -9,6 +11,8 @@ export default function Mercado() {
   const funil = useData(async () => await supa().from("v_funil").select("*").maybeSingle());
   const livro = useData(async () => await supa().from("v_livro").select("*").eq("id", "EUA").maybeSingle());
   const params = useData(async () => await supa().from("params").select("key,value").in("key", ["Mkt_PctTT_Bom", "Mkt_PctTT_Ruim"]));
+
+  const recarrega = useCallback(() => { funil.reload(); livro.reload(); }, [funil.reload, livro.reload]);
 
   const f: any = funil.data || {};
   const l: any = livro.data || {};
@@ -52,11 +56,14 @@ export default function Mercado() {
       </div>
       <Msg error={funil.error || livro.error} loading={funil.loading} />
       {horas !== null && horas > 30 && (
-        <div className="alert warn">A triagem tem mais de 30 horas. Rode o script <b>triagem_us.py</b> no seu PC depois do fechamento.</div>
+        <div className="alert warn">A triagem tem mais de 30 horas. Use <b>Atualizar triagem</b> abaixo (ou rode <b>atualizar.bat</b> no PC) depois do fechamento.</div>
       )}
       {!f.executado_em && !funil.loading && (
-        <div className="alert info">Nenhuma triagem ainda. Rode o script <b>triagem_us.py</b> no seu PC para carregar os dados.</div>
+        <div className="alert info">Nenhuma triagem ainda. Use <b>Atualizar triagem</b> abaixo para carregar os dados.</div>
       )}
+      <div style={{ marginBottom: 14 }}>
+        <AtualizarTriagem onConcluida={recarrega} />
+      </div>
       {l.parar_dia && <div className="alert bad">Limite de perda do DIA atingido — encerre o dia.</div>}
       {l.parar_semana && <div className="alert bad">Limite SEMANAL atingido — semana seguinte só na fase 1.</div>}
       {l.parar_mes && <div className="alert bad">Limite MENSAL atingido — sem novas entradas até o fim do mês.</div>}
@@ -115,7 +122,7 @@ export default function Mercado() {
       <h2>Rotina</h2>
       <div className="grid g3">
         <Card title="1 · Pós-mercado">
-          <p className="small">Rode <b>triagem_us.py</b> (ou <b>atualizar.bat</b>). Confira o funil e o ambiente aqui.</p>
+          <p className="small">A triagem roda sozinha no PC (seg–sex, a partir de <b>Triagem_HoraAuto</b>) ou pelo botão <b>Atualizar triagem</b>. Confira o funil e o ambiente aqui.</p>
         </Card>
         <Card title="2 · Análise">
           <p className="small">Em <Link href="/candidatas">Candidatas</Link>, abra o gráfico de cada uma. Registre a base em <Link href="/vcp">Bases/VCP</Link>; use a <Link href="/calculadora">Calculadora</Link> e salve no <Link href="/radar">Radar</Link>.</p>

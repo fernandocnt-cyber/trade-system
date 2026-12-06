@@ -43,7 +43,7 @@ scripts/triagem_us.py  ──(pós-mercado, no PC dele)──►  Supabase (Post
 | SEC | `SEC_USER_AGENT` no `scripts/.env` ("Nome email"), exigido pela SEC para baixar receita/lucro trimestrais |
 
 O conector do Supabase/Vercel no Claude pode estar ligado à conta da Conartes; confirmar a org/time antes de
-qualquer operação. Migrações estão em `db/migrations/` (001→007), na ordem. Cada uma precisa ser aplicada antes de a triagem
+qualquer operação. Migrações estão em `db/migrations/` (001→008), na ordem. Cada uma precisa ser aplicada antes de a triagem
 gravar as colunas novas (o script ignora colunas que ainda não existem e avisa no log).
 
 ## Comandos
@@ -54,6 +54,7 @@ cd scripts && pip install -r requirements.txt
 python triagem_us.py --max 100        # teste rápido
 python triagem_us.py                  # rotina completa (~20 min, ~2.600 símbolos)
 python triagem_us.py --dry-run        # CSVs em scripts/saida, sem gravar no banco
+python vigia.py                       # uma passada do vigia do botão (o Agendador roda a cada 2 min)
 
 # portal
 cd portal && npm install && npm run dev      # precisa de portal/.env.local (ver .env.local.example)
@@ -69,6 +70,9 @@ aviso; o script registra falhas em `obs` e segue. Há cache diário em `scripts/
 - Portal no ar com: Mercado/funil, Triagem, Candidatas, Bases/VCP, Radar, Calculadora, Fases, Parâmetros.
   Tela Fundamentos (SEPA) com filtros adicionada em 05/12 (PR; migração 006).
   Estocástico lento de 8 nas telas Triagem/Candidatas em 06/12 (PR; migração 007).
+  Botão "Atualizar triagem" em Mercado em 06/12 (PR; migração 008): o portal grava um pedido em `triagem_pedidos`;
+  `scripts/vigia.py`, agendado no PC a cada 2 min (`instalar_vigia.bat`), roda a triagem e devolve status/log.
+  O vigia também faz a rodada diária seg–sex a partir de `Triagem_HoraAuto` (19h).
 - Primeira triagem real carregada em 03/12 (universo parcial de 398 ações no banco; o funil registra 1.776).
 - Script ainda **não instalado** no PC dele.
 - Pendências e próxima etapa: `docs/roadmap.md`. A mais imediata: **filtro de esticamento** (ele notou que o funil
