@@ -237,7 +237,15 @@ EXCLUIR_ETF = re.compile(
     r"bond|treasury|t-bill|municipal|\bmuni\b|fixed income|aggregate|mortgage|floating rate|"
     r"money market|\bcash\b|duration|credit|high yield|\bclo\b|inflation.protected|tips\b|"
     r"buffer|defined outcome|outcome|protected|target date|hedged|enhanced income|"
-    r"\b20[2-4]\d\b", re.I)
+    r"\b20[2-4]\d\b|"
+    # renda fixa da B3 (nomes em português)
+    r"ima-?b|irf-?m|idka|tesouro|selic|renda fixa|ipca|\bdi\b|cr[eé]dito|deb[eê]ntur|infla[cç][aã]o|prefixad", re.I)
+# tickers de renda fixa da B3 que a brapi às vezes traz sem nome descritivo
+RF_B3 = re.compile(r"^(B5P2|B5MB|IB5M|IMAB|IMBB|IRFM|FIXA|LFTS|LFTB|DEBB|NTNS|IDKA|TFLA|B5PT)11$")
+
+# ETFs dos EUA mais líquidos: vão na frente no --max (o screener de ETFs não traz volume nem market cap)
+ETF_PREF = ["SPY", "QQQ", "IWM", "DIA", "SMH", "XLK", "XLF", "XLE", "XLV", "XLI", "XLY", "XLP", "XLU", "XLB", "XLC",
+            "XBI", "IBB", "KRE", "GDX", "ARKK", "SOXX", "IGV", "ITB", "XHB", "XME", "KWEB", "EEM", "EWZ", "FXI", "GLD"]
 
 NASDAQ_ETF = "https://api.nasdaq.com/api/screener/etf?tableonly=true&limit=10000&download=true"
 
@@ -265,6 +273,9 @@ def fetch_etf_us(params):
     log(f"ETFs EUA após filtros (sem alavancados/inversos, preço): {len(df)} (de {n0})")
     df["sector"], df["industry"], df["mcap"], df["vol"] = "ETF", "", None, None
     df["mercado"], df["tipo"], df["ysym"] = "US", "etf", df["symbol"]
+    # ordem: os mais líquidos conhecidos primeiro (só importa para o --max)
+    df["_ord"] = [ETF_PREF.index(x) if x in ETF_PREF else len(ETF_PREF) for x in df["symbol"]]
+    df = df.sort_values(["_ord", "symbol"], kind="stable")
     return df[COLS_UNI].reset_index(drop=True)
 
 
@@ -291,6 +302,7 @@ def fetch_universo_b3(params, incluir_etf=True, manual_csv=None):
             for _ in range(5):
                 r = requests.get(BRAPI_LIST, params=q, headers=HDR, timeout=60)
                 r.raise_for_status()
+                r.encoding = "utf-8"  # acentos dos nomes
                 d = r.json()
                 itens += d.get("stocks") or []
                 if not d.get("hasNextPage"):
@@ -314,7 +326,8 @@ def fetch_universo_b3(params, incluir_etf=True, manual_csv=None):
         & (df["price"].fillna(0) >= float(params["PrecoMin_BR"])) \
         & (df["mcap"].fillna(0) >= float(params["MCapMin_BR_M"]) * 1e6)
     etf = (df["tipo"] == "etf") & df["symbol"].str.match(r"^[A-Z0-9]{4}11$") \
-        & ~df["name"].str.contains(EXCLUIR_ETF) & (df["price"].fillna(0) >= float(params["PrecoMin_BR"]))
+        & ~df["name"].str.contains(EXCLUIR_ETF) & ~df["symbol"].str.match(RF_B3) \
+        & (df["price"].fillna(0) >= float(params["PrecoMin_BR"]))
     if not incluir_etf:
         etf = etf & False
     df = df[acao | etf].drop_duplicates("symbol").copy()
@@ -403,6 +416,16 @@ def metricas(t, df, params):
         "RS_bruto": rs_bruto, "HV20": hv20, "ATR14_pct": atr14, "UpDownVol50": udr,
         "Stoch_K": sk, "Stoch_D": sd, "Stoch_K_ant": sk_ant,
     }
+
+
+def serie_suspeita(df, dias=260, salto=1.8):
+    """ETF com salto diário > 80% (ou queda > 45%) no último ano: quase sempre desdobramento/grupamento
+    não ajustado no Yahoo. ETF não se move assim; a série distorceria máxima/mínima de 52 semanas (A)."""
+    c = df["Close"].dropna().astype(float).iloc[-dias:]
+    if len(c) < 2:
+        return False
+    r = (c / c.shift(1)).dropna()
+    return bool(((r > salto) | (r < 1 / salto)).any())
 
 
 def estocastico_lento(h, l, c, n=8, suav_k=3, suav_d=3):
@@ -1141,7 +1164,7 @@ def main():
         if args.max:
             # --max N: as N maiores de cada mercado (ETFs não têm market cap → entram depois das ações)
             # ações: as N maiores por market cap; ETFs (sem market cap): os N primeiros da lista
-            uni = (uni.sort_values(["mercado", "tipo", "mcap"], ascending=[True, True, False], na_position="last")
+            uni = (uni.sort_values(["mercado", "tipo", "mcap"], ascending=[True, True, False], na_position="last", kind="stable")
                    .groupby(["mercado", "tipo"], group_keys=False).head(args.max).reset_index(drop=True))
             log(f"--max: usando {len(uni)} tickers (até {args.max} ações e {args.max} ETFs de cada mercado)")
         ysyms = uni["ysym"].tolist()
@@ -1161,6 +1184,8 @@ def main():
             continue
         mkt = getattr(mt, "mercado", "US")
         adv_min = float(params["ADVMin_BR_M"] if mkt == "BR" else params["ADVMin_M"])
+        if getattr(mt, "tipo", "acao") == "etf" and serie_suspeita(df):
+            continue
         m = metricas(mt.symbol, df, params)
         if m is None or m["ADV_M"] is None or m["ADV_M"] < adv_min:
             continue
