@@ -1,14 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { supa } from "@/lib/supabase/client";
-import { Bool, Col, Estoc, Msg, Table, useData } from "@/components/ui";
+import { Bool, Col, Estoc, Estrela, Grafico, Msg, Table, useData, useSelecao } from "@/components/ui";
 import { int, num, pct } from "@/lib/fmt";
 
 export default function Triagem() {
   const [busca, setBusca] = useState("");
   const [sobrevendido, setSobrevendido] = useState(false);
+  const sel = useSelecao();
   const q = useData(async () => {
     let qy = supa().from("v_tt").select("ticker,nome,setor,mcap_m,fech,rs_pct,acima_min52,da_max52,adv_m,hv20,c1,c2,c3,c3_pref,c4,c5,c6,c7,c8,tt7,tt8,n_ok,rs_alvo,buscado,stoch_k,stoch_d,stoch_k_ant,stoch_sobrevendido,stoch_sobrecomprado,stoch_virando")
       .eq("tt8", true).order("rs_pct", { ascending: false, nullsFirst: false }).limit(1000);
@@ -23,6 +23,7 @@ export default function Triagem() {
 
   const crit = (k: string, label: string, title: string): Col => ({ key: k, label, title, align: "center", render: (r) => <Bool v={r[k]} /> });
   const cols: Col[] = [
+    { key: "star", label: "★", align: "center", sortValue: (r) => sel.has(r.ticker), render: (r) => <Estrela t={r.ticker} sel={sel} />, title: "Isolar em Candidatas" },
     { key: "ticker", label: "Ticker", render: (r) => <b>{r.ticker}</b> },
     { key: "nome", label: "Nome", render: (r) => <span className="muted">{(r.nome || "").slice(0, 28)}</span> },
     { key: "setor", label: "Setor" },
@@ -42,7 +43,7 @@ export default function Triagem() {
     crit("c7", "C7", "≤ 25% da máxima de 52 semanas"),
     crit("c8", "C8", "RS ≥ mínimo"),
     { key: "n_ok", label: "OK", align: "center", render: (r) => <b className={r.n_ok === 8 ? "ok" : ""}>{r.n_ok}/8</b> },
-    { key: "acao", label: "", render: (r) => r.tt8 ? <Link href={`/candidatas#${r.ticker}`}>ver →</Link> : null },
+    { key: "acao", label: "", render: (r) => <Grafico t={r.ticker} /> },
   ];
 
   return (
