@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { supa } from "@/lib/supabase/client";
-import { Badge, Bool, Col, Msg, Table, useData } from "@/components/ui";
+import { Badge, Bool, Col, Estoc, Msg, Table, useData } from "@/components/ui";
 import { date, int, num, pct } from "@/lib/fmt";
 
 export default function Candidatas() {
   const [so, setSo] = useState(true);
+  const [sobrevendido, setSobrevendido] = useState(false);
   const q = useData(async () => await supa().from("v_candidatas").select("*").order("rs_pct", { ascending: false }));
-  const rows = useMemo(() => ((q.data as any[]) || []).filter((r) => (so ? r.candidata : true)), [q.data, so]);
+  const rows = useMemo(() => ((q.data as any[]) || []).filter((r) => (so ? r.candidata : true) && (!sobrevendido || r.stoch_sobrevendido)), [q.data, so, sobrevendido]);
   const total = ((q.data as any[]) || []).length;
 
   const cols: Col[] = [
@@ -18,6 +19,7 @@ export default function Candidatas() {
     { key: "fech", label: "Fech.", align: "right", render: (r) => num(r.fech) },
     { key: "rs_pct", label: "RS", align: "right", render: (r) => <b className={r.rs_alvo ? "ok" : ""}>{r.rs_pct}</b> },
     { key: "da_max52", label: "vs máx 52s", align: "right", render: (r) => pct(r.da_max52, 0) },
+    { key: "stoch_k", label: "Estoc.", align: "right", render: (r) => <Estoc r={r} />, title: "Estocástico lento (%K, 8 períodos, suavização 3/3). Verde = sobrevendido; amarelo = sobrecomprado; ↑ = virando para cima. Critério do Fernando (A): não muda quem é candidata." },
     { key: "nota", label: "Nota fund.", align: "right", render: (r) => r.nota === null || r.nota === undefined ? "—" : <b className={r.nota_ok ? "ok" : "bad"}>{num(r.nota, 0)}</b> },
     { key: "epsg_q0", label: "EPS a/a", align: "right", render: (r) => pct(r.epsg_q0, 0), title: "Crescimento do EPS no último trimestre vs mesmo trimestre do ano anterior" },
     { key: "recg_q0", label: "Receita a/a", align: "right", render: (r) => pct(r.recg_q0, 0) },
@@ -52,9 +54,14 @@ export default function Candidatas() {
           <h1>Candidatas</h1>
           <p>Trend Template 8/8 + nota de fundamentos ≥ mínimo + opções líquidas. Agora é olhar o gráfico: a base existe? O pivot está perto?</p>
         </div>
+        <div className="row">
+        <button className={sobrevendido ? "" : "ghost"} onClick={() => setSobrevendido(!sobrevendido)} title="Mostrar só ações com estocástico lento sobrevendido">
+          {sobrevendido ? "✓ " : ""}Sobrevendidas
+        </button>
         <div className="seg">
           <button className={so ? "on" : ""} onClick={() => setSo(true)}>Só candidatas</button>
           <button className={!so ? "on" : ""} onClick={() => setSo(false)}>Todas com TT 8/8 ({total})</button>
+        </div>
         </div>
       </div>
       <Msg error={q.error} loading={q.loading} n={rows.length}
@@ -62,6 +69,7 @@ export default function Candidatas() {
       {!q.loading && rows.length > 0 && <Table cols={cols} rows={rows} initialSort={{ key: "rs_pct", dir: -1 }} rowClass={(r) => (r.candidata ? "" : "dim")} />}
       <p className="note">
         Alerta de balanço (amarelo) = resultado em ≤ N dias (regra B1): não abrir posição sem colchão; com colchão, reduzir à metade antes. IV/HV em amarelo = IV alta: call com Δ ≥ 0,75, trava de débito ou ficar de fora.
+        Estoc. = estocástico lento de 8 (verde = sobrevendido, parâmetro Stoch_Sobrevendido; ↑ = virando para cima): bom ativo recuando dentro da tendência.
         Ações sem fundamentos/opções buscados aparecem com “—” (RS abaixo de RS_MinBusca ou acima do limite MaxBusca).
       </p>
     </>
