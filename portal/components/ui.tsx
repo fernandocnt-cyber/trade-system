@@ -178,8 +178,36 @@ export function Estoc({ r }: { r: any }) {
 }
 
 // ---------------------------------------------------------------- gráfico e seleção pessoal
-export function Grafico({ t }: { t: string }) {
-  return <a className="btn ghost sm" href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(t)}`} target="_blank" rel="noreferrer">gráfico</a>;
+export function Grafico({ t, m }: { t: string; m?: string }) {
+  const sym = m === "BR" ? `BMFBOVESPA:${t}` : t;
+  return <a className="btn ghost sm" href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}`} target="_blank" rel="noreferrer">gráfico</a>;
+}
+
+// Ticker com etiqueta de mercado/tipo (B3, ETF)
+export function Tk({ r }: { r: any }) {
+  return (
+    <>
+      <b>{r.ticker}</b>
+      {r.mercado === "BR" && <span className="badge info" style={{ marginLeft: 4, fontSize: 10, padding: "0 5px" }} title="Ação/ETF da B3 (preços em R$)">B3</span>}
+      {r.tipo === "etf" && <span className="badge neutral" style={{ marginLeft: 4, fontSize: 10, padding: "0 5px" }} title="ETF: sem fundamentos (n/a)">ETF</span>}
+    </>
+  );
+}
+
+// Filtro de mercado: todos, ações EUA, B3 ou ETFs
+export type Mercado = "todos" | "US" | "BR" | "etf";
+export const MERCADOS: [Mercado, string][] = [["todos", "Todos"], ["US", "EUA"], ["BR", "B3"], ["etf", "ETFs"]];
+export function noMercado(r: any, m: Mercado) {
+  if (m === "todos") return true;
+  if (m === "etf") return r.tipo === "etf";
+  return (r.mercado || "US") === m;
+}
+export function MercadoSel({ v, set }: { v: Mercado; set: (m: Mercado) => void }) {
+  return (
+    <div className="chips" style={{ margin: 0 }}>
+      {MERCADOS.map(([k, l]) => <button key={k} className={v === k ? "on" : ""} onClick={() => set(k)}>{l}</button>)}
+    </div>
+  );
 }
 
 // Lista pessoal (tabela `selecao`, tela Candidatas): ★ em qualquer tela inclui ou tira a ação.

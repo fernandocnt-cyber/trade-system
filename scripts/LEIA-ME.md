@@ -38,14 +38,17 @@ baixa as cotações, calcula o Trend Template, RS, fundamentos e opções e grav
 | Comando | O que faz |
 |---|---|
 | `python triagem_us.py` | rotina completa |
-| `python triagem_us.py --max 150` | teste com as 150 maiores por market cap |
+| `python triagem_us.py --max 150` | teste com as 150 maiores por market cap (de cada mercado) |
+| `python triagem_us.py --mercados br` | só a B3 (as ações dos EUA no banco ficam como estão); `us` = só EUA |
+| `python triagem_us.py --sem-etf` | sem ETFs (ou param `ETF_Incluir` = 0) |
 | `python triagem_us.py --dry-run` | não grava no banco; salva CSVs na pasta `saida` |
 | `python triagem_us.py --skip-opcoes` | pula as opções (mais rápido) |
 | `python triagem_us.py --pausa 0.6` | mais lento entre tickers (se o Yahoo limitar) |
 
 ## Fontes de dados (gratuitas, não oficiais)
 
-- Universo, setor e market cap: Nasdaq screener.
+- Universo, setor e market cap: Nasdaq screener (ações e ETFs dos EUA); brapi.dev, lista pública sem token (B3).
+- B3: preços pelo Yahoo com sufixo `.SA`; fundamentos só pelo Yahoo (sem SEC); opções ainda sem fonte.
 - Preços, datas de balanço, EPS, surpresas e estimativas: Yahoo Finance via `yfinance`.
 - Receita e lucro trimestrais (8+ trimestres, para aceleração e Código 33): SEC EDGAR (XBRL), com o Yahoo
   cobrindo o trimestre recém-divulgado enquanto o 10-Q não sai.

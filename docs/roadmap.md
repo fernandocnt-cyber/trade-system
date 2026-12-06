@@ -16,7 +16,9 @@
 4. **Diário de trades** com catálogo automático: importar Flex Query da IBKR (CSV) e histórico do Profit; tags de fonte;
    estatísticas por fonte/tier/fase (acerto, ganho/perda médios, expectância); alimentar `livro` (vitórias/perdas seguidas, resultados).
 5. **Checklist pré-mercado** no portal.
-6. **Livro B3**: universo operável, T-light, fontes diversas, intraday I1, dados via Profit/brapi.
+6. **Livro B3**: ações e ETFs da B3 já entram na triagem (T-long, 06/12). Falta: fonte de opções da B3 (brapi paga,
+   opcoes.net.br ou Profit) para o universo operável U e o filtro de opções; DRE da B3 pela CVM (dados abertos, ITR)
+   no lugar do Yahoo; fontes diversas; intraday I1.
 7. Alertas (balanço, limites, disjuntores) por e-mail/push.
 
 ## Observações técnicas

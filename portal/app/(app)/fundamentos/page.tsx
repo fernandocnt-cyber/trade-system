@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { supa } from "@/lib/supabase/client";
-import { Bool, Col, Estrela, Grafico, Msg, Table, useData, useSelecao } from "@/components/ui";
+import { Bool, Col, Estrela, Grafico, Mercado, MercadoSel, Msg, Table, Tk, noMercado, useData, useSelecao } from "@/components/ui";
 import { date, num, pct } from "@/lib/fmt";
 
 // Filtros SEPA (M = Minervini · A = adaptação nossa). Todos os marcados precisam passar.
@@ -13,7 +13,7 @@ export default function Fundamentos() {
   const q = useData(async () => {
     const [f, p, pr] = await Promise.all([
       supa().from("v_fund").select("*"),
-      supa().from("precos").select("ticker,nome,setor,fech,rs_pct"),
+      supa().from("precos").select("ticker,nome,setor,fech,rs_pct,mercado,tipo"),
       supa().from("params").select("key,value").in("key", ["EPS_CrescMin", "Rec_CrescMin", "Turn_Min", "Cod33_N", "Fund_NotaMin"]),
     ]);
     const err = f.error || p.error || pr.error;
@@ -42,22 +42,23 @@ export default function Fundamentos() {
 
   const [on, setOn] = useState<string[]>(["f_eps0", "f_acel"]);
   const [busca, setBusca] = useState("");
+  const [mkt, setMkt] = useState<Mercado>("todos");
   const toggle = (k: string) => setOn((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
 
   const all: any[] = (q.data as any)?.rows || [];
   const rows = useMemo(() => {
     const ativos = filtros.filter((f) => on.includes(f.key));
     const s = busca.trim().toUpperCase();
-    return all.filter((r) => ativos.every((f) => f.test(r)))
+    return all.filter((r) => noMercado(r, mkt) && ativos.every((f) => f.test(r)))
       .filter((r) => !s || r.ticker.includes(s) || (r.nome || "").toUpperCase().includes(s) || (r.setor || "").toUpperCase().includes(s));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, on, busca, par]);
+  }, [all, on, busca, par, mkt]);
 
   const seq = (n: any, max: any) => (n === null || n === undefined ? "—" : <span className={n >= n33 ? "ok" : n === 0 && max > 0 ? "bad" : ""} title={`${n} de ${max ?? 0} trimestres avaliáveis`}>{n}/{n33}</span>);
   const g = (v: any) => <span className={v === null || v === undefined ? "" : v >= (par.EPS_CrescMin ?? 0.25) ? "ok" : v < 0 ? "bad" : ""}>{pct(v, 0)}</span>;
   const cols: Col[] = [
     { key: "star", label: "★", align: "center", sortValue: (r) => sel.has(r.ticker), render: (r) => <Estrela t={r.ticker} sel={sel} />, title: "Isolar em Candidatas" },
-    { key: "ticker", label: "Ticker", render: (r) => <b>{r.ticker}</b> },
+    { key: "ticker", label: "Ticker", render: (r) => <Tk r={r} /> },
     { key: "setor", label: "Setor", render: (r) => <span className="muted">{(r.setor || "").slice(0, 22)}</span> },
     { key: "rs_pct", label: "RS", align: "right" },
     { key: "nota", label: "Nota", align: "right", render: (r) => <b className={r.nota_ok ? "ok" : "bad"}>{num(r.nota, 0)}</b> },
@@ -76,7 +77,7 @@ export default function Fundamentos() {
     { key: "f_est", label: "Estim. ↑", align: "center", render: (r) => <Bool v={r.estrev_0y_30d === null && r.estrev_up30 === null ? null : r.f_est} />, title: "Estimativa do ano revisada para cima em 30 dias" },
     { key: "dias_balanco", label: "Balanço", align: "right", render: (r) => (r.prox_balanco ? <span className={r.alerta_balanco ? "warn" : ""} title={date(r.prox_balanco)}>{r.dias_balanco} d</span> : "—") },
     { key: "fonte_dre", label: "Fonte", render: (r) => <span className="muted small" title={`${r.trim_dre ?? "?"} trimestres de DRE`}>{r.fonte_dre || "—"}</span> },
-    { key: "acao", label: "", render: (r) => <Grafico t={r.ticker} /> },
+    { key: "acao", label: "", render: (r) => <Grafico t={r.ticker} m={r.mercado} /> },
   ];
 
   return (
@@ -86,7 +87,10 @@ export default function Fundamentos() {
           <h1>Fundamentos (SEPA)</h1>
           <p>Critérios de lucro e receita de Minervini nas ações que passaram no Trend Template. Marque os filtros: a lista mostra quem passa em todos.</p>
         </div>
-        <input style={{ width: 200 }} placeholder="Buscar ticker, nome, setor" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <div className="row">
+          <MercadoSel v={mkt} set={setMkt} />
+          <input style={{ width: 200 }} placeholder="Buscar ticker, nome, setor" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        </div>
       </div>
       <div className="chips">
         {filtros.map((f) => (
@@ -105,6 +109,7 @@ export default function Fundamentos() {
         Nota (0–10) = regra S3: EPS ≥ mínimo (2), trimestre anterior (1), aceleração (2), receita (2), margem (1), surpresa (1), estimativas (1). Os demais filtros não mudam a nota.
         Código 33 e “acel.” contam trimestres seguidos a partir do mais recente; “—” = dados insuficientes. Linha verde = Código 33.
         Receita e margem: SEC (10-Q/10-K) + Yahoo no trimestre mais recente; EPS e surpresas: Yahoo. P/L não é filtro (M).
+        B3: só Yahoo (sem SEC; poucos trimestres e EPS às vezes ausente → muitos “—”). ETFs não têm fundamentos.
       </p>
     </>
   );
