@@ -8,9 +8,10 @@ import { dateTime } from "@/lib/fmt";
 // Botão "Atualizar triagem" (A): grava um pedido em triagem_pedidos; o vigia no PC (scripts/vigia.py)
 // pega o pedido em até 2 min, roda triagem_us.py e devolve progresso e resultado.
 
+// "rapida" (--max 100) existe no vigia, mas não é oferecida aqui: a gravação troca o universo inteiro
+// do banco pelas 100 maiores, e o funil ficaria só com elas até a próxima triagem completa.
 const MODOS: Record<string, string> = {
   completa: "Completa (~20 min)",
-  rapida: "Teste rápido (100 maiores, ~2 min)",
   sem_opcoes: "Sem opções (mais rápida)",
 };
 const ROTULO: Record<string, { tone: "ok" | "bad" | "warn" | "neutral" | "info"; text: string }> = {
@@ -128,7 +129,7 @@ export default function AtualizarTriagem({ onConcluida }: { onConcluida?: () => 
           <p className="small">
             Último pedido: <Badge tone={r!.tone}>{r!.text}</Badge>{" "}
             <span className="muted">
-              {MODOS[ped.modo]?.split(" (")[0] || ped.modo} · {ped.origem === "agenda" ? "automático (agenda)" : "pelo portal"} · pedido {dateTime(ped.pedido_em)}
+              {MODOS[ped.modo]?.split(" (")[0] || (ped.modo === "rapida" ? "Teste rápido" : ped.modo)} · {ped.origem === "agenda" ? "automático (agenda)" : "pelo portal"} · pedido {dateTime(ped.pedido_em)}
               {ped.iniciado_em && ` · ${ped.status === "rodando" || ped.status === "cancelar" ? "rodando há" : "levou"} ${minutos(ped.iniciado_em, ped.terminado_em)} min`}
               {ped.terminado_em && ` · fim ${dateTime(ped.terminado_em)}`}
             </span>

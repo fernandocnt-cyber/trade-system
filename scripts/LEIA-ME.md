@@ -24,7 +24,7 @@ baixa as cotações, calcula o Trend Template, RS, fundamentos e opções e grav
 
 - **Automática:** seg–sex, a partir das 19h (parâmetro `Triagem_HoraAuto` no portal; 0 desliga), o vigia
   roda a triagem completa uma vez por dia. Se o PC estiver desligado às 19h, roda quando ele ligar (até meia-noite).
-- **Pelo portal:** em "Mercado e funil", botão **Atualizar triagem** (completa, teste rápido ou sem opções).
+- **Pelo portal:** em "Mercado e funil", botão **Atualizar triagem** (completa ou sem opções; o teste `--max 100` não aparece no portal porque substitui o universo do banco pelas 100 maiores).
   O vigia pega o pedido em até 2 minutos; o portal mostra se o PC está ligado, o progresso e o final do log,
   e permite cancelar.
 - **Manual:** dois cliques em `atualizar.bat`.
