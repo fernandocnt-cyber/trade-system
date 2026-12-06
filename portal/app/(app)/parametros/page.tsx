@@ -6,8 +6,9 @@ import { Card, Msg, NumInput, useData } from "@/components/ui";
 import { num, pct } from "@/lib/fmt";
 
 // Seções de telas que saíram do portal (06/12): os valores continuam no banco, só não aparecem aqui.
-const OCULTAS = ["VCP", "Sizing", "Limites"];
-const ORDEM = ["Universo", "Trend Template", "Fundamentos", "Opções", "Estocástico", "Mercado", "Rotina"];
+const OCULTAS = ["VCP", "Sizing", "Limites", "Opções"];
+const CHAVES_OCULTAS = ["BR_ExigeOpcoes"]; // opções fora do sistema (06/12)
+const ORDEM = ["Universo", "Trend Template", "Fundamentos", "Estocástico", "Mercado", "Rotina"];
 
 export default function Parametros() {
   const q = useData(async () => await supa().from("params").select("*").order("secao").order("ordem"));
@@ -17,7 +18,7 @@ export default function Parametros() {
 
   const grupos = useMemo(() => {
     const g: Record<string, any[]> = {};
-    ((q.data as any[]) || []).filter((p) => !OCULTAS.includes(p.secao)).forEach((p) => (g[p.secao] = g[p.secao] || []).push(p));
+    ((q.data as any[]) || []).filter((p) => !OCULTAS.includes(p.secao) && !CHAVES_OCULTAS.includes(p.key)).forEach((p) => (g[p.secao] = g[p.secao] || []).push(p));
     return ORDEM.filter((s) => g[s]).map((s) => [s, g[s]] as [string, any[]]).concat(Object.entries(g).filter(([s]) => !ORDEM.includes(s)));
   }, [q.data]);
 

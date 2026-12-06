@@ -84,7 +84,7 @@ PARAM_DEFAULTS = {
     "Opt_DTEMin": 60, "Opt_DTEMax": 120, "Opt_DeltaAlvo": 0.70,
     "TaxaLivreRisco": 0.04,
     "Stoch_N": 8, "Stoch_SuavK": 3, "Stoch_SuavD": 3,
-    "TT_C1": 1, "TT_C2": 1, "TT_C4": 1, "TT_C5": 1,
+    "TT_C1": 1, "TT_C2": 1, "TT_C4": 1, "TT_C5": 1, "Opcoes_Usar": 0,
     # 010: B3 (valores em R$) e ETFs
     "PrecoMin_BR": 5.0, "ADVMin_BR_M": 20.0, "MCapMin_BR_M": 1000.0, "ETF_Incluir": 1,
     "BR_Tendencia": 1, "BR_AcimaMin52s": 0.15, "BR_AbaixoMax52s": 0.30, "BR_RSMin": 50,
@@ -1257,7 +1257,8 @@ def main():
 
     # ---------- opções
     opc_rows = []
-    if not args.skip_opcoes:
+    # Opcoes_Usar = 0 (padrão desde 06/12): opções fora do sistema, não busca cadeias (triagem mais rápida)
+    if not args.skip_opcoes and float(params.get("Opcoes_Usar", 0)) >= 1:
         for i, r in enumerate(aprov_opc, 1):
             o = cache_get("opc", r["Ticker"]) if not args.demo else None
             if o is None:

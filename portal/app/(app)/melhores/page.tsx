@@ -23,7 +23,6 @@ const FILTROS: Filtro[] = [
   { key: "fund", label: "Bons fundamentos", title: "Nota de fundamentos ≥ Fund_NotaMin. ETF não tem fundamentos (n/a) e passa", test: (r) => !!r.nota_ok || r.tipo === "etf" },
   { key: "recuo", label: "Em recuo", title: "Estocástico lento sobrevendido (≤ Stoch_Sobrevendido): recuando dentro da tendência (A)", test: (r) => !!r.stoch_sobrevendido },
   { key: "virando", label: "Virando para cima", title: "%K do estocástico subiu e está acima do %D (A)", test: (r) => !!r.stoch_virando },
-  { key: "opc", label: "Opções líquidas", title: "Opção ITM passa nos filtros de spread, OI e vencimento. B3: sem fonte de opções (n/a) — passa e se confere no Profit", test: (r) => !!r.opc_ok || r.mercado === "BR" },
 ];
 
 export default function Melhores() {
@@ -34,18 +33,16 @@ export default function Melhores() {
   const toggle = (k: string) => setOn((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
 
   const q = useData(async () => {
-    const [t, f, o] = await Promise.all([
+    const [t, f] = await Promise.all([
       supa().from("v_tt").select("ticker,nome,setor,fech,mm50,rs_pct,rs_alvo,da_max52,c1,c2,c3,c3_pref,c4,c5,c6,c7,c8,tt7,tt8,stoch_k,stoch_d,stoch_k_ant,stoch_sobrevendido,stoch_sobrecomprado,stoch_virando,mercado,tipo,tlong,tend_ok")
         .or("tt7.eq.true,tend_ok.eq.true").order("rs_pct", { ascending: false, nullsFirst: false }).limit(1000),
       supa().from("v_fund").select("ticker,nota,nota_ok,epsg_q0,recg_q0,prox_balanco,dias_balanco,alerta_balanco,f_eps0,f_acel,f_rec,f_rec_acel,f_marg,codigo33,f_surp,f_est"),
-      supa().from("v_opc").select("ticker,opc_ok,veiculo,iv_alta"),
     ]);
-    const err = t.error || f.error || o.error;
+    const err = t.error || f.error;
     if (err) return { data: null, error: err };
     const fm = new Map(((f.data as any[]) || []).map((r) => [r.ticker, r]));
-    const om = new Map(((o.data as any[]) || []).map((r) => [r.ticker, r]));
     const rows = ((t.data as any[]) || []).map((r) => {
-      const x: any = { ...r, ...(om.get(r.ticker) || {}), ...(fm.get(r.ticker) || {}) };
+      const x: any = { ...r, ...(fm.get(r.ticker) || {}) };
       x.tec = CRIT.filter(([k]) => r[k] === true).length; // 0–10
       x.tec_txt = CRIT.map(([k, l]) => `${r[k] ? "✓" : "✗"} ${l}`).join("\n");
       const tem = fm.has(r.ticker);
@@ -82,7 +79,6 @@ export default function Melhores() {
     { key: "sepa_n", label: "SEPA", align: "center", title: "Quantas das 8 checagens SEPA a ação cumpre", render: (r) => r.sepa_n === null ? <span className="muted">—</span> : <span title={r.sepa_txt}>{r.sepa_n}/8</span> },
     { key: "epsg_q0", label: "EPS a/a", align: "right", render: (r) => pct(r.epsg_q0, 0) },
     { key: "recg_q0", label: "Receita a/a", align: "right", render: (r) => pct(r.recg_q0, 0) },
-    { key: "opc_ok", label: "Opções", align: "center", render: (r) => r.mercado === "BR" && r.opc_ok === undefined ? <span className="muted" title="B3: sem fonte gratuita de opções — conferir no Profit">n/a</span> : <Bool v={r.opc_ok} /> },
     { key: "dias_balanco", label: "Balanço", align: "right", render: (r) => r.prox_balanco ? <span className={r.alerta_balanco ? "warn" : ""} title={date(r.prox_balanco)}>{r.dias_balanco} d</span> : "—" },
     { key: "acao", label: "", render: (r) => <Grafico t={r.ticker} m={r.mercado} /> },
   ];
@@ -115,7 +111,7 @@ export default function Melhores() {
         Nota técnica (A) = 1 ponto por critério do Trend Template (C1–C8, M) + MM200 subindo há 4 meses (M, preferência) + RS no alvo (A), de 0 a 10. Nota de fundamentos = regra S3 (A, 0–10).
         Em recuo = estocástico lento de 8 sobrevendido (critério do Fernando, A). Linha verde = TT 8/8 + bons fundamentos + em recuo.
         Fundamentos só existem para as ações buscadas pelo script (TT 8/8 com RS ≥ RS_MinBusca; na B3, T-long); as demais aparecem com “—”.
-        B3 (A): tendência pelo T-long (regra 1b), RS calculado só entre ações da B3, fundamentos só pelo Yahoo, opções sem fonte (n/a). ETF: sem fundamentos (n/a).
+        B3 (A): tendência pelo T-long (regra 1b), RS calculado só entre ações da B3, fundamentos só pelo Yahoo. ETF: sem fundamentos (n/a).
       </p>
     </>
   );
