@@ -1,9 +1,8 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState } from "react";
 import { supa } from "@/lib/supabase/client";
-import { Badge, Bool, Col, Estoc, Msg, Table, useData } from "@/components/ui";
+import { Bool, Col, Estoc, Msg, Table, useData } from "@/components/ui";
 import { date, int, num, pct } from "@/lib/fmt";
 
 export default function Candidatas() {
@@ -35,14 +34,9 @@ export default function Candidatas() {
     { key: "iv_hv", label: "IV/HV", align: "right", render: (r) => <span className={r.iv_alta ? "warn" : ""}>{num(r.iv_hv, 2)}</span> },
     { key: "opc_ok", label: "Opções", align: "center", render: (r) => <Bool v={r.opc_ok} /> },
     { key: "veiculo", label: "Veículo sugerido", render: (r) => r.veiculo && r.veiculo !== "—" ? <span className={r.iv_alta ? "warn" : ""}>{r.veiculo}</span> : "—" },
-    { key: "status", label: "Status", render: (r) => r.no_radar ? <Badge tone="info">no radar</Badge> : r.setup_vcp ? <Badge tone="neutral">{r.setup_vcp}</Badge> : null },
     {
       key: "acao", label: "", render: (r) => (
-        <span className="row" style={{ gap: 6 }}>
-          <a className="btn ghost sm" href={`https://www.tradingview.com/chart/?symbol=${r.ticker}`} target="_blank" rel="noreferrer">gráfico</a>
-          <Link className="btn ghost sm" href={`/vcp?ticker=${r.ticker}`}>base</Link>
-          <Link className="btn sm" href={`/calculadora?ticker=${r.ticker}`}>calcular</Link>
-        </span>
+        <a className="btn ghost sm" href={`https://www.tradingview.com/chart/?symbol=${r.ticker}`} target="_blank" rel="noreferrer">gráfico</a>
       ),
     },
   ];

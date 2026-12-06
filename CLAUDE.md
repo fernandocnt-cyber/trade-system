@@ -20,8 +20,8 @@ ao fim de cada etapa, mostrar o resultado e **esperar o ok dele** antes de segui
 ```
 scripts/triagem_us.py  ──(pós-mercado, no PC dele)──►  Supabase (Postgres)  ◄──  portal/ (Next.js na Vercel)
    universo Nasdaq + preços Yahoo                       tabelas de dados +           login único (dono),
-   + fundamentos + cadeia de opções                     views com as regras          telas do funil, VCP,
-                                                        (params editáveis)           radar, calculadora, fases
+   + fundamentos + cadeia de opções                     views com as regras          telas do funil,
+                                                        (params editáveis)           triagem, fundamentos, melhores
 ```
 
 - **Regras vivem no banco** (views `v_tt`, `v_fund`, `v_opc`, `v_candidatas`, `v_vcp`, `v_funil`, `v_livro`) e leem
@@ -67,7 +67,10 @@ aviso; o script registra falhas em `obs` e segue. Há cache diário em `scripts/
 ## Estado atual (05/12/2026)
 
 - Etapa 1 (seleção) e Etapa 2 (capital, sizing, fases, limites) **aprovadas**. Ver `docs/regras-do-sistema.md`.
-- Portal no ar com: Mercado/funil, Triagem, Candidatas, Bases/VCP, Radar, Calculadora, Fases, Parâmetros.
+- Portal no ar com: Mercado/funil, Triagem, Fundamentos, Candidatas, Melhores, Parâmetros.
+  Simplificado em 06/12 (revisão do Fernando): saíram as telas Bases/VCP, Radar, Calculadora, Fases e o quadro de Tiers;
+  as tabelas e views (`vcp`, `radar`, `livro`, `tiers`, `v_vcp`, `v_livro`) ficaram no banco, sem apagar dados.
+  Triagem mostra só TT 8/8. Nova tela Melhores (técnica + fundamentos + opções numa linha).
   Tela Fundamentos (SEPA) com filtros adicionada em 05/12 (PR; migração 006).
   Estocástico lento de 8 nas telas Triagem/Candidatas em 06/12 (PR; migração 007).
   Botão "Atualizar triagem" em Mercado em 06/12 (PR; migração 008): o portal grava um pedido em `triagem_pedidos`;

@@ -12,11 +12,7 @@ const NAV = [
   { href: "/triagem", label: "Triagem (Trend Template)" },
   { href: "/fundamentos", label: "Fundamentos (SEPA)" },
   { href: "/candidatas", label: "Candidatas" },
-  { href: "/vcp", label: "Bases / VCP" },
-  { sep: "Execução" },
-  { href: "/radar", label: "Radar da véspera" },
-  { href: "/calculadora", label: "Calculadora" },
-  { href: "/fases", label: "Fases e limites" },
+  { href: "/melhores", label: "Melhores (técnica + fund.)" },
   { sep: "Sistema" },
   { href: "/parametros", label: "Parâmetros" },
 ] as const;

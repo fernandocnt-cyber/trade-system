@@ -5,18 +5,19 @@ import { supa } from "@/lib/supabase/client";
 import { Card, Msg, NumInput, useData } from "@/components/ui";
 import { num, pct } from "@/lib/fmt";
 
-const ORDEM = ["Universo", "Trend Template", "Fundamentos", "Opções", "Sizing", "Limites", "VCP", "Mercado"];
+// Seções de telas que saíram do portal (06/12): os valores continuam no banco, só não aparecem aqui.
+const OCULTAS = ["VCP"];
+const ORDEM = ["Universo", "Trend Template", "Fundamentos", "Opções", "Estocástico", "Sizing", "Limites", "Mercado"];
 
 export default function Parametros() {
   const q = useData(async () => await supa().from("params").select("*").order("secao").order("ordem"));
-  const tiers = useData(async () => await supa().from("tiers").select("*").order("tier"));
   const [edit, setEdit] = useState<Record<string, number | null>>({});
   const [msg, setMsg] = useState<{ tone: string; text: string } | null>(null);
   useEffect(() => { setEdit({}); }, [q.data]);
 
   const grupos = useMemo(() => {
     const g: Record<string, any[]> = {};
-    ((q.data as any[]) || []).forEach((p) => (g[p.secao] = g[p.secao] || []).push(p));
+    ((q.data as any[]) || []).filter((p) => !OCULTAS.includes(p.secao)).forEach((p) => (g[p.secao] = g[p.secao] || []).push(p));
     return ORDEM.filter((s) => g[s]).map((s) => [s, g[s]] as [string, any[]]).concat(Object.entries(g).filter(([s]) => !ORDEM.includes(s)));
   }, [q.data]);
 
@@ -30,18 +31,12 @@ export default function Parametros() {
     setMsg({ tone: "ok", text: `${pend} parâmetro(s) salvo(s). O funil já reflete os novos valores; os marcados “lido pelo script” valem a partir da próxima triagem.` });
     q.reload();
   }
-  async function salvarTier(tier: string, fator: number | null) {
-    if (fator === null) return;
-    await supa().from("tiers").update({ fator }).eq("tier", tier);
-    tiers.reload();
-  }
-
   return (
     <>
       <div className="page-h">
         <div>
           <h1>Parâmetros</h1>
-          <p>(M) = regra de Minervini · (A) = adaptação. Mudanças recalculam triagem, candidatas, VCP e limites na hora.</p>
+          <p>(M) = regra de Minervini · (A) = adaptação. Mudanças recalculam triagem, candidatas e limites na hora.</p>
         </div>
         <button onClick={salvar} disabled={!pend}>Salvar {pend ? `(${pend})` : ""}</button>
       </div>
@@ -72,20 +67,6 @@ export default function Parametros() {
             </table>
           </Card>
         ))}
-        <Card title="Tiers (qualidade do setup)">
-          <table className="tbl">
-            <tbody>
-              {((tiers.data as any[]) || []).map((t) => (
-                <tr key={t.tier}>
-                  <td style={{ width: 40 }}><b>{t.tier}</b></td>
-                  <td style={{ width: 120 }}><NumInput value={Number(t.fator)} onChange={(v) => salvarTier(t.tier, v)} /></td>
-                  <td style={{ whiteSpace: "normal" }} className="small">{t.descr}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="note">Fator × tamanho da fase. Alterações nos tiers salvam na hora.</p>
-        </Card>
       </div>
     </>
   );

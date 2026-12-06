@@ -6,19 +6,14 @@ import { supa } from "@/lib/supabase/client";
 import { Bool, Col, Estoc, Msg, Table, useData } from "@/components/ui";
 import { int, num, pct } from "@/lib/fmt";
 
-type Filtro = "tt8" | "tt7" | "todos";
-
 export default function Triagem() {
-  const [filtro, setFiltro] = useState<Filtro>("tt8");
   const [busca, setBusca] = useState("");
   const [sobrevendido, setSobrevendido] = useState(false);
   const q = useData(async () => {
     let qy = supa().from("v_tt").select("ticker,nome,setor,mcap_m,fech,rs_pct,acima_min52,da_max52,adv_m,hv20,c1,c2,c3,c3_pref,c4,c5,c6,c7,c8,tt7,tt8,n_ok,rs_alvo,buscado,stoch_k,stoch_d,stoch_k_ant,stoch_sobrevendido,stoch_sobrecomprado,stoch_virando")
-      .order("rs_pct", { ascending: false, nullsFirst: false }).limit(1000);
-    if (filtro === "tt8") qy = qy.eq("tt8", true);
-    if (filtro === "tt7") qy = qy.eq("tt7", true);
+      .eq("tt8", true).order("rs_pct", { ascending: false, nullsFirst: false }).limit(1000);
     return await qy;
-  }, [filtro]);
+  }, []);
 
   const rows = useMemo(() => {
     const s = busca.trim().toUpperCase();
@@ -55,14 +50,9 @@ export default function Triagem() {
       <div className="page-h">
         <div>
           <h1>Triagem — Trend Template</h1>
-          <p>Os 8 critérios de Minervini aplicados ao universo. Passe o mouse sobre C1…C8 para ver cada critério. Estoc. = estocástico lento de 8 (verde = sobrevendido).</p>
+          <p>Ações que passam nos 8 critérios de Minervini (TT 8/8). Passe o mouse sobre C1…C8 para ver cada critério. Estoc. = estocástico lento de 8 (verde = sobrevendido).</p>
         </div>
         <div className="row">
-          <div className="seg">
-            {([["tt8", "TT 8/8"], ["tt7", "Critérios 1–7"], ["todos", "Todos (top 1000 RS)"]] as [Filtro, string][]).map(([k, l]) => (
-              <button key={k} className={filtro === k ? "on" : ""} onClick={() => setFiltro(k)}>{l}</button>
-            ))}
-          </div>
           <button className={sobrevendido ? "" : "ghost"} onClick={() => setSobrevendido(!sobrevendido)} title="Mostrar só ações com estocástico lento sobrevendido">
             {sobrevendido ? "✓ " : ""}Sobrevendidas
           </button>

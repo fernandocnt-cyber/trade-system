@@ -125,10 +125,10 @@ export default function Mercado() {
           <p className="small">A triagem roda sozinha no PC (seg–sex, a partir de <b>Triagem_HoraAuto</b>) ou pelo botão <b>Atualizar triagem</b>. Confira o funil e o ambiente aqui.</p>
         </Card>
         <Card title="2 · Análise">
-          <p className="small">Em <Link href="/candidatas">Candidatas</Link>, abra o gráfico de cada uma. Registre a base em <Link href="/vcp">Bases/VCP</Link>; use a <Link href="/calculadora">Calculadora</Link> e salve no <Link href="/radar">Radar</Link>.</p>
+          <p className="small">Em <Link href="/melhores">Melhores</Link>, veja quem passa em técnica, fundamentos e opções ao mesmo tempo; detalhe em <Link href="/candidatas">Candidatas</Link> e <Link href="/fundamentos">Fundamentos</Link>.</p>
         </Card>
-        <Card title="3 · No dia seguinte">
-          <p className="small">Só executa o que está no Radar, com pivot, zona de compra, stop e contratos definidos. Atualize <Link href="/fases">Fases</Link> no fim do dia.</p>
+        <Card title="3 · Gráfico">
+          <p className="small">Abra o gráfico das melhores (botão <b>gráfico</b>): a base existe? O pivot está perto? A decisão de entrada é sua, fora do portal.</p>
         </Card>
       </div>
     </>
