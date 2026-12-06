@@ -5,6 +5,10 @@ REM Para remover: schtasks /Delete /TN "TradeSystem Vigia" /F
 cd /d "%~dp0"
 set PYW=
 for /f "delims=" %%i in ('where pythonw 2^>nul') do if not defined PYW set "PYW=%%i"
+REM Python fora do PATH: procura nas pastas padrao do instalador e no lancador "py"
+if not defined PYW for /d %%d in ("%LOCALAPPDATA%\Programs\Python\Python3*") do if exist "%%~d\pythonw.exe" set "PYW=%%~d\pythonw.exe"
+if not defined PYW for /d %%d in ("%ProgramFiles%\Python3*") do if exist "%%~d\pythonw.exe" set "PYW=%%~d\pythonw.exe"
+if not defined PYW for /f "delims=" %%i in ('py -3 -c "import sys,os;print(os.path.join(os.path.dirname(sys.executable),'pythonw.exe'))" 2^>nul') do if exist "%%i" set "PYW=%%i"
 if not defined PYW (
   echo Nao achei o pythonw.exe. Instale o Python marcando "Add python.exe to PATH".
   pause
@@ -17,6 +21,7 @@ if errorlevel 1 (
   exit /b 1
 )
 echo.
+echo Python usado: %PYW%
 echo Vigia instalado. Teste: clique em "Atualizar triagem" no portal; em ate 2 minutos o status muda para "rodando".
 echo Log do vigia: %~dp0saida\vigia.log
 pause
