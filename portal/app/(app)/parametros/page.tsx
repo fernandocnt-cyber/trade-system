@@ -6,8 +6,8 @@ import { Card, Msg, NumInput, useData } from "@/components/ui";
 import { num, pct } from "@/lib/fmt";
 
 // Seções de telas que saíram do portal (06/12): os valores continuam no banco, só não aparecem aqui.
-const OCULTAS = ["VCP"];
-const ORDEM = ["Universo", "Trend Template", "Fundamentos", "Opções", "Estocástico", "Sizing", "Limites", "Mercado"];
+const OCULTAS = ["VCP", "Sizing", "Limites"];
+const ORDEM = ["Universo", "Trend Template", "Fundamentos", "Opções", "Estocástico", "Mercado", "Rotina"];
 
 export default function Parametros() {
   const q = useData(async () => await supa().from("params").select("*").order("secao").order("ordem"));
@@ -43,7 +43,7 @@ export default function Parametros() {
       <div className="page-h">
         <div>
           <h1>Parâmetros</h1>
-          <p>(M) = regra de Minervini · (A) = adaptação. O interruptor liga ou desliga cada parâmetro: desligado, a regra que o usa deixa de valer (o valor fica guardado). Mudanças recalculam triagem, candidatas e limites na hora.</p>
+          <p>(M) = regra de Minervini · (A) = adaptação. O interruptor liga ou desliga cada parâmetro: desligado, a regra que o usa deixa de valer (o valor fica guardado). Mudanças recalculam triagem, fundamentos e melhores na hora.</p>
         </div>
         <button onClick={salvar} disabled={!pend}>Salvar {pend ? `(${pend})` : ""}</button>
       </div>

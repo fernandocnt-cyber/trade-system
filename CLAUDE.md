@@ -77,6 +77,7 @@ aviso; o script registra falhas em `obs` e segue. Há cache diário em `scripts/
   Liga/desliga por parâmetro em 06/12 (migração 011): `params.ativo` + `params.neutro`; `public.p()` devolve o neutro
   quando desligado (o filtro deixa de cortar). Portal lê valores efetivos em `v_params`; script e vigia leem via `public.p()`.
   Migração 012: todos os parâmetros têm interruptor (os de cálculo também; ver neutros na 012) e v_tt respeita a MM200 desligada.
+  Limpeza 06/12: Mercado sem fase/tamanho do trade/alertas do livro; Parâmetros sem as seções Sizing, Limites e VCP (valores no banco).
   Tela Fundamentos (SEPA) com filtros adicionada em 05/12 (PR; migração 006).
   Estocástico lento de 8 nas telas Triagem/Candidatas em 06/12 (PR; migração 007).
   Botão "Atualizar triagem" em Mercado em 06/12 (PR; migração 008): o portal grava um pedido em `triagem_pedidos`;
