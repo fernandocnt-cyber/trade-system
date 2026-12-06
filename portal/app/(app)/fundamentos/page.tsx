@@ -14,7 +14,7 @@ export default function Fundamentos() {
     const [f, p, pr] = await Promise.all([
       supa().from("v_fund").select("*"),
       supa().from("precos").select("ticker,nome,setor,fech,rs_pct,mercado,tipo"),
-      supa().from("params").select("key,value").in("key", ["EPS_CrescMin", "Rec_CrescMin", "Turn_Min", "Cod33_N", "Fund_NotaMin"]),
+      supa().from("v_params").select("key,value").in("key", ["EPS_CrescMin", "Rec_CrescMin", "Turn_Min", "Cod33_N", "Fund_NotaMin"]),
     ]);
     const err = f.error || p.error || pr.error;
     if (err) return { data: null, error: err };

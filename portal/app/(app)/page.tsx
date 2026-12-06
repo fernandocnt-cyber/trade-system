@@ -10,7 +10,7 @@ import { dateTime, int, num, pct, usd } from "@/lib/fmt";
 export default function Mercado() {
   const funil = useData(async () => await supa().from("v_funil").select("*").maybeSingle());
   const livro = useData(async () => await supa().from("v_livro").select("*").eq("id", "EUA").maybeSingle());
-  const params = useData(async () => await supa().from("params").select("key,value").in("key", ["Mkt_PctTT_Bom", "Mkt_PctTT_Ruim"]));
+  const params = useData(async () => await supa().from("v_params").select("key,value").in("key", ["Mkt_PctTT_Bom", "Mkt_PctTT_Ruim"]));
 
   const recarrega = useCallback(() => { funil.reload(); livro.reload(); }, [funil.reload, livro.reload]);
 
