@@ -10,7 +10,8 @@
    - Candidatas divididas em "Em ponto de compra" e "Líderes esticados — aguardar base".
 
 ## Próximas etapas
-2. **Instalar o script no PC** dele (Python, dependências, `.env`, agendamento diário ~19h seg–sex) e rodar a carga completa.
+2. **Instalar o script no PC** dele (Python, dependências, `.env`, `instalar_vigia.bat`) e rodar a carga completa.
+   O vigia (migração 008) já cobre o botão "Atualizar triagem" do portal e a rodada diária seg–sex a partir das 19h.
 3. **Etapa 3 — gestão do trade e saídas**: detalhar D1–D11 para opções (rolagem, saída parcial em contratos, stop de tempo com theta).
 4. **Diário de trades** com catálogo automático: importar Flex Query da IBKR (CSV) e histórico do Profit; tags de fonte;
    estatísticas por fonte/tier/fase (acerto, ganho/perda médios, expectância); alimentar `livro` (vitórias/perdas seguidas, resultados).

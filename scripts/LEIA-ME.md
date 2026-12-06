@@ -17,14 +17,21 @@ baixa as cotações, calcula o Trend Template, RS, fundamentos e opções e grav
 5. Teste rápido: `python triagem_us.py --max 100` (só as 100 maiores; ~1 min).
 6. Abra o portal e confira o funil em "Mercado e funil".
 
+7. Dê dois cliques em `instalar_vigia.bat` (uma vez). Ele cria a tarefa "TradeSystem Vigia" no
+   Agendador do Windows, que roda `vigia.py` a cada 2 minutos, sem abrir janela.
+
 ## Rotina diária
 
-- Dê dois cliques em `atualizar.bat` depois das 18h (horário de Brasília).
-  A rotina completa leva de 10 a 25 minutos (cerca de 2.500 ações; fundamentos
-  e opções só para as aprovadas no Trend Template).
-- Para agendar: Agendador de Tarefas do Windows → Criar Tarefa Básica →
-  diária, seg–sex, 19:00 → Iniciar programa → `atualizar.bat`.
-  (Nesse caso, apague a linha `pause` do .bat.)
+- **Automática:** seg–sex, a partir das 19h (parâmetro `Triagem_HoraAuto` no portal; 0 desliga), o vigia
+  roda a triagem completa uma vez por dia. Se o PC estiver desligado às 19h, roda quando ele ligar (até meia-noite).
+- **Pelo portal:** em "Mercado e funil", botão **Atualizar triagem** (completa, teste rápido ou sem opções).
+  O vigia pega o pedido em até 2 minutos; o portal mostra se o PC está ligado, o progresso e o final do log,
+  e permite cancelar.
+- **Manual:** dois cliques em `atualizar.bat`.
+- A rotina completa leva de 10 a 25 minutos (cerca de 2.500 ações; fundamentos e opções só para as aprovadas
+  no Trend Template). Logs em `saida\vigia.log` e `saida\triagem_AAAA-MM-DD_HHMM.log`.
+- O vigia só roda com você logado no Windows e, em notebook, com o carregador ligado (padrão do Agendador).
+  Para remover: `schtasks /Delete /TN "TradeSystem Vigia" /F`.
 
 ## Opções do script
 
