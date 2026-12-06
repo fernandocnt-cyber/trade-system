@@ -71,7 +71,7 @@ risco e disciplina não flexibilizam.
 - ETFs dos EUA (screener da Nasdaq) e da B3 (brapi) entram no universo (`ETF_Incluir` = 1). Alavancados, inversos,
   de volatilidade e de renda com opções ficam de fora (distorcem RS e Trend Template). Mesma liquidez mínima das ações.
 - RS do ETF: encaixado na distribuição das ações do seu mercado (não muda o RS das ações). Tendência: TT 8/8 (EUA) ou T-long (B3).
-- Fundamentos não se aplicam (n/a): para ser candidato basta tendência + opções (ETF dos EUA). Minervini não trata de ETFs (A).
+- Fundamentos não se aplicam (n/a): para ser candidato basta tendência (opções fora do sistema desde 06/12). Minervini não trata de ETFs (A).
 
 ## 2. Tiers (multiplicam o tamanho da fase)
 
@@ -103,6 +103,10 @@ Descida: 1 perda cheia → próximo trade um degrau menor; 2 seguidas → desce 
 - Intraday (só B3): máx. 2 entradas/dia; −1 R intraday encerra o dia.
 
 ## 5. Opções (O) — tudo adaptação (Minervini não opera opções)
+
+> **06/12/2026: opções fora do sistema** (pedido do Fernando). O funil não exige mais opções líquidas (candidata =
+> tendência + fundamentos), o script não busca cadeias de opções e o portal não mostra opções (`Opcoes_Usar` = 0,
+> migração 014). As regras O abaixo ficam registradas, sem efeito, para o caso de voltar.
 
 - **O1** EUA: call comprada ou trava de alta (débito). B3: também put comprada e trava de baixa, só no lado vendido com
   as regras de short dele (ex-líder abaixo da MM200, mercado em distribuição, stop ~8%). Nunca vender opção a descoberto.

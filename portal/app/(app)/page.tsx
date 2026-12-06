@@ -45,7 +45,6 @@ export default function Mercado() {
     ...(f.n_tt8_sobrevendido !== undefined ? [{ l: "  …com estocástico sobrevendido", v: f.n_tt8_sobrevendido }] : []),
     ...(f.n_br_acoes ? [{ l: "B3 no T-long (regra 1b)", v: f.n_br_tlong }] : []),
     { l: "Fundamentos com nota ≥ mínimo", v: f.n_fund_ok },
-    { l: "Opções líquidas (spread, OI, vencimento)", v: f.n_opc_ok },
     { l: "PASSAM EM TUDO", v: f.n_candidatas, final: true },
   ];
   const maxV = Math.max(1, f.n_universo || 1);
@@ -74,7 +73,7 @@ export default function Mercado() {
         <Stat label="Ambiente (leitura)" value={<Badge tone={amb.tone}>{amb.text.split(" — ")[0]}</Badge>} sub={amb.text.split(" — ")[1]} />
         <Stat label="% do universo no Trend Template" value={pct(pctTT)} sub={`${int(f.n_tt7)} de ${int(f.n_universo)}`} />
         <Stat label="Trend Template 8/8" value={int(f.n_tt8)} sub={`${int(f.n_rs_alvo)} com RS no alvo`} tone="hl" />
-        <Stat label="Passam em tudo" value={int(f.n_candidatas)} sub="TT 8/8 + fundamentos + opções" />
+        <Stat label="Passam em tudo" value={int(f.n_candidatas)} sub="tendência + fundamentos" />
       </div>
 
       <div className="grid g2">
@@ -89,7 +88,7 @@ export default function Mercado() {
             ))}
           </div>
           <p className="note">
-            Fundamentos e opções são buscados para as ações com TT 8/8 e RS ≥ RS_MinBusca ({int(f.n_buscados)} nesta triagem). Mudar um parâmetro recalcula o funil na hora.
+            Fundamentos são buscados para as ações com TT 8/8 e RS ≥ RS_MinBusca ({int(f.n_buscados)} nesta triagem). Mudar um parâmetro recalcula o funil na hora.
           </p>
         </Card>
         <Card title="Índices">

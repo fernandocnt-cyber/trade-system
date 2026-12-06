@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Trade System",
-  description: "Trade system pessoal — método Minervini adaptado a opções",
+  description: "Trade system pessoal — método Minervini",
   robots: { index: false, follow: false },
 };
 

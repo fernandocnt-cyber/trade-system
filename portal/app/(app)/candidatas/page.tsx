@@ -17,19 +17,18 @@ export default function Candidatas() {
     const lista = (s.data as any[]) || [];
     const tk = lista.map((r) => r.ticker);
     if (!tk.length) return { data: [], error: null };
-    const [t, f, o] = await Promise.all([
+    const [t, f] = await Promise.all([
       supa().from("v_tt").select("ticker,setor,fech,rs_pct,rs_alvo,da_max52,tt8,n_ok,stoch_k,stoch_d,stoch_k_ant,stoch_sobrevendido,stoch_sobrecomprado,stoch_virando,mercado,tipo,tlong,tend_ok").in("ticker", tk),
       supa().from("v_fund").select("ticker,nota,nota_ok,epsg_q0,recg_q0,codigo33,turnaround_m,prox_balanco,dias_balanco,alerta_balanco").in("ticker", tk),
-      supa().from("v_opc").select("ticker,vencimento,itm_strike,itm_delta,itm_mid,itm_spread_pct,itm_oi,iv_hv,iv_alta,opc_ok,veiculo").in("ticker", tk),
     ]);
-    const err = t.error || f.error || o.error;
+    const err = t.error || f.error;
     if (err) return { data: null, error: err };
     const m = (d: any) => new Map(((d as any[]) || []).map((r) => [r.ticker, r]));
-    const tm = m(t.data), fm = m(f.data), om = m(o.data);
+    const tm = m(t.data), fm = m(f.data);
     const rows = lista.map((r) => {
-      const x: any = { ...r, ...(tm.get(r.ticker) || {}), ...(om.get(r.ticker) || {}), ...(fm.get(r.ticker) || {}) };
-      // B3/ETF (A): ETF não tem fundamentos; B3 não tem fonte de opções → esses filtros não se aplicam
-      x.tudo = !!((x.tend_ok ?? x.tt8) && (x.nota_ok || x.tipo === "etf") && (x.opc_ok || x.mercado === "BR"));
+      const x: any = { ...r, ...(tm.get(r.ticker) || {}), ...(fm.get(r.ticker) || {}) };
+      // ETF (A): não tem fundamentos → esse filtro não se aplica
+      x.tudo = !!((x.tend_ok ?? x.tt8) && (x.nota_ok || x.tipo === "etf"));
       return x;
     });
     return { data: rows, error: null };
@@ -51,16 +50,7 @@ export default function Candidatas() {
     { key: "codigo33", label: "Cód. 33", align: "center", render: (r) => <Bool v={r.codigo33} /> },
     { key: "turnaround_m", label: "Turn.", align: "center", render: (r) => (r.turnaround_m ? <span className="ok">✓</span> : <span className="muted">·</span>) },
     { key: "dias_balanco", label: "Balanço", align: "right", render: (r) => r.prox_balanco ? <span className={r.alerta_balanco ? "warn" : ""} title={date(r.prox_balanco)}>{r.dias_balanco} d</span> : "—" },
-    { key: "vencimento", label: "Venc.", render: (r) => date(r.vencimento) },
-    { key: "itm_strike", label: "Strike ITM", align: "right", render: (r) => num(r.itm_strike, 1) },
-    { key: "itm_delta", label: "Δ", align: "right", render: (r) => num(r.itm_delta, 2) },
-    { key: "itm_mid", label: "Prêmio", align: "right", render: (r) => num(r.itm_mid) },
-    { key: "itm_spread_pct", label: "Spread", align: "right", render: (r) => pct(r.itm_spread_pct) },
-    { key: "itm_oi", label: "OI", align: "right", render: (r) => int(r.itm_oi) },
-    { key: "iv_hv", label: "IV/HV", align: "right", render: (r) => <span className={r.iv_alta ? "warn" : ""}>{num(r.iv_hv, 2)}</span> },
-    { key: "opc_ok", label: "Opções", align: "center", render: (r) => r.mercado === "BR" && r.opc_ok === undefined ? <span className="muted" title="B3: sem fonte gratuita de opções — conferir no Profit">n/a</span> : <Bool v={r.opc_ok} /> },
-    { key: "veiculo", label: "Veículo sugerido", render: (r) => r.veiculo && r.veiculo !== "—" ? <span className={r.iv_alta ? "warn" : ""}>{r.veiculo}</span> : "—" },
-    { key: "tudo", label: "Passa em tudo", align: "center", render: (r) => <Bool v={r.tudo} />, title: "TT 8/8 + nota de fundamentos ≥ mínimo + opções líquidas" },
+    { key: "tudo", label: "Passa em tudo", align: "center", render: (r) => <Bool v={r.tudo} />, title: "Tendência (TT 8/8; B3: T-long) + nota de fundamentos ≥ mínimo" },
     { key: "incluida_em", label: "Incluída", render: (r) => <span className="muted small">{date(r.incluida_em)}</span> },
     { key: "acao", label: "", render: (r) => <Grafico t={r.ticker} m={r.mercado} /> },
   ];
@@ -80,8 +70,8 @@ export default function Candidatas() {
         empty={sel.n ? "Nenhuma ação da sua lista está sobrevendida hoje." : "Lista vazia. Toque na ☆ ao lado de uma ação em Melhores, Triagem ou Fundamentos para isolá-la aqui."} />
       {!q.loading && rows.length > 0 && <Table cols={cols} rows={rows} initialSort={{ key: "rs_pct", dir: -1 }} rowClass={(r) => (r.tudo ? "hl" : "")} />}
       <p className="note">
-        Alerta de balanço (amarelo) = resultado em ≤ N dias (regra B1). IV/HV em amarelo = IV alta: call com Δ ≥ 0,75, trava de débito ou ficar de fora.
-        Linha verde = passa em tudo hoje (TT 8/8 + fundamentos + opções). Uma ação fica na lista até você tirar a ★, mesmo que deixe de passar nos filtros.
+        Alerta de balanço (amarelo) = resultado em ≤ N dias (regra B1).
+        Linha verde = passa em tudo hoje (tendência + fundamentos). Uma ação fica na lista até você tirar a ★, mesmo que deixe de passar nos filtros.
       </p>
     </>
   );

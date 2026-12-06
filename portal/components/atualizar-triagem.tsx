@@ -11,8 +11,7 @@ import { dateTime } from "@/lib/fmt";
 // "rapida" (--max 100) existe no vigia, mas não é oferecida aqui: a gravação troca o universo inteiro
 // do banco pelas 100 maiores, e o funil ficaria só com elas até a próxima triagem completa.
 const MODOS: Record<string, string> = {
-  completa: "Completa (~20 min)",
-  sem_opcoes: "Sem opções (mais rápida)",
+  completa: "Completa",
 };
 const ROTULO: Record<string, { tone: "ok" | "bad" | "warn" | "neutral" | "info"; text: string }> = {
   pendente: { tone: "info", text: "na fila" },
