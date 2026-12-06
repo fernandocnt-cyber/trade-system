@@ -1177,9 +1177,9 @@ def main():
     rows = []
     idx_todos = set(INDICES) | set(INDICES_BR)
     for ys, df in frames.items():
-        if ys in idx_todos:
-            continue
         mt = meta.get(ys)
+        if ys in idx_todos and mt is None:   # índice puro (^BVSP); SPY/QQQ/IWM/BOVA11 também são ETFs do universo
+            continue
         if mt is None:
             continue
         mkt = getattr(mt, "mercado", "US")
