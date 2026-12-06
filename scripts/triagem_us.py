@@ -232,7 +232,12 @@ COLS_UNI = ["symbol", "name", "sector", "industry", "mcap", "price", "vol", "mer
 EXCLUIR_ETF = re.compile(
     r"\b[1-5](\.\d+)?x\b|leveraged|inverse|ultra|\bshort\b|\bbear\b|\bbull\b|daily|"
     r"volatility|vix|futures|covered call|option income|buywrite|premium income|"
-    r"single.stock|yieldmax|\bdirexion\b|proshares ultra", re.I)
+    r"single.stock|yieldmax|\bdirexion\b|proshares ultra|"
+    # renda fixa, caixa e estruturados não fazem tendência de ação (A)
+    r"bond|treasury|t-bill|municipal|\bmuni\b|fixed income|aggregate|mortgage|floating rate|"
+    r"money market|\bcash\b|duration|credit|high yield|\bclo\b|inflation.protected|tips\b|"
+    r"buffer|defined outcome|outcome|protected|target date|hedged|enhanced income|"
+    r"\b20[2-4]\d\b", re.I)
 
 NASDAQ_ETF = "https://api.nasdaq.com/api/screener/etf?tableonly=true&limit=10000&download=true"
 
@@ -309,7 +314,7 @@ def fetch_universo_b3(params, incluir_etf=True, manual_csv=None):
         & (df["price"].fillna(0) >= float(params["PrecoMin_BR"])) \
         & (df["mcap"].fillna(0) >= float(params["MCapMin_BR_M"]) * 1e6)
     etf = (df["tipo"] == "etf") & df["symbol"].str.match(r"^[A-Z0-9]{4}11$") \
-        & ~df["name"].str.contains(EXCLUIR_ETF)
+        & ~df["name"].str.contains(EXCLUIR_ETF) & (df["price"].fillna(0) >= float(params["PrecoMin_BR"]))
     if not incluir_etf:
         etf = etf & False
     df = df[acao | etf].drop_duplicates("symbol").copy()
@@ -675,6 +680,13 @@ def fundamentos(t, spot, r_retry=2, ysym=None, usa_sec=True):
     out["Fonte_DRE"] = fonte
     out["Trim_DRE"] = len(serie)
     out.update(metricas_dre(serie))
+    if not usa_sec:
+        # só Yahoo (B3): trimestre-base minúsculo gera receita a/a absurda → descarta acima de +500% (A)
+        for k in [c for c in out if c.startswith("Recg_")]:
+            v = out.get(k)
+            if isinstance(v, (int, float)) and v > 5:
+                out[k] = None
+                out["Obs"] += f"{k} > 500% descartado; "
     # --- revisão de estimativas (exige crumb do Yahoo; pode falhar)
     try:
         et = tk.eps_trend
@@ -1128,9 +1140,10 @@ def main():
         uni = pd.concat([x for x in partes if len(x)], ignore_index=True).drop_duplicates("symbol")
         if args.max:
             # --max N: as N maiores de cada mercado (ETFs não têm market cap → entram depois das ações)
-            uni = (uni.sort_values(["mercado", "mcap"], ascending=[True, False], na_position="last")
-                   .groupby("mercado", group_keys=False).head(args.max).reset_index(drop=True))
-            log(f"--max: usando {len(uni)} tickers (as {args.max} maiores de cada mercado)")
+            # ações: as N maiores por market cap; ETFs (sem market cap): os N primeiros da lista
+            uni = (uni.sort_values(["mercado", "tipo", "mcap"], ascending=[True, True, False], na_position="last")
+                   .groupby(["mercado", "tipo"], group_keys=False).head(args.max).reset_index(drop=True))
+            log(f"--max: usando {len(uni)} tickers (até {args.max} ações e {args.max} ETFs de cada mercado)")
         ysyms = uni["ysym"].tolist()
         idx_br = list(INDICES_BR) if "BR" in mercados else []
         log(f"Baixando preços de {len(ysyms)} tickers + índices...")
