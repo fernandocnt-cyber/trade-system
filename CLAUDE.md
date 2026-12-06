@@ -43,7 +43,7 @@ scripts/triagem_us.py  ──(pós-mercado, no PC dele)──►  Supabase (Post
 | SEC | `SEC_USER_AGENT` no `scripts/.env` ("Nome email"), exigido pela SEC para baixar receita/lucro trimestrais |
 
 O conector do Supabase/Vercel no Claude pode estar ligado à conta da Conartes; confirmar a org/time antes de
-qualquer operação. Migrações estão em `db/migrations/` (001→011), na ordem. Cada uma precisa ser aplicada antes de a triagem
+qualquer operação. Migrações estão em `db/migrations/` (001→012), na ordem. Cada uma precisa ser aplicada antes de a triagem
 gravar as colunas novas (o script ignora colunas que ainda não existem e avisa no log).
 
 ## Comandos
@@ -76,6 +76,7 @@ aviso; o script registra falhas em `obs` e segue. Há cache diário em `scripts/
   as telas; Candidatas virou a lista pessoal dele (tabela `selecao`, ★ em Triagem/Fundamentos/Melhores).
   Liga/desliga por parâmetro em 06/12 (migração 011): `params.ativo` + `params.neutro`; `public.p()` devolve o neutro
   quando desligado (o filtro deixa de cortar). Portal lê valores efetivos em `v_params`; script e vigia leem via `public.p()`.
+  Migração 012: todos os parâmetros têm interruptor (os de cálculo também; ver neutros na 012) e v_tt respeita a MM200 desligada.
   Tela Fundamentos (SEPA) com filtros adicionada em 05/12 (PR; migração 006).
   Estocástico lento de 8 nas telas Triagem/Candidatas em 06/12 (PR; migração 007).
   Botão "Atualizar triagem" em Mercado em 06/12 (PR; migração 008): o portal grava um pedido em `triagem_pedidos`;

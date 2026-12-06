@@ -410,8 +410,9 @@ def metricas(t, df, params):
     return {
         "Ticker": t, "Data": df.index[-1].date(), "Fech": close,
         "MM50": sma(50), "MM150": sma(150), "MM200": sma(200),
-        "MM200_22d": sma_ago(200, int(params["TT_MM200_DiasMin"])),
-        "MM200_84d": sma_ago(200, int(params["TT_MM200_DiasPref"])),
+        # desligado no portal (= 0): grava a referência padrão; a view deixa de exigir o critério
+        "MM200_22d": sma_ago(200, int(params["TT_MM200_DiasMin"]) or 22),
+        "MM200_84d": sma_ago(200, int(params["TT_MM200_DiasPref"]) or 84),
         "Max52s": hi52, "Min52s": lo52, "VolMed50": volmed50, "VolHoje": float(v.iloc[-1]),
         "ADV_M": adv, "Ret3m": r3, "Ret6m": r6, "Ret9m": r9, "Ret12m": r12,
         "RS_bruto": rs_bruto, "HV20": hv20, "ATR14_pct": atr14, "UpDownVol50": udr,
@@ -435,6 +436,8 @@ def estocastico_lento(h, l, c, n=8, suav_k=3, suav_d=3):
     %K lento  = média simples de suav_k períodos do %K rápido
     %D lento  = média simples de suav_d períodos do %K lento
     Devolve (%K lento hoje, %D lento hoje, %K lento ontem)."""
+    if n <= 0 or suav_k <= 0 or suav_d <= 0:  # desligado no portal (Stoch_* = 0)
+        return None, None, None
     lo = l.rolling(n).min()
     hi = h.rolling(n).max()
     rng = (hi - lo).where(lambda x: x > 0)
