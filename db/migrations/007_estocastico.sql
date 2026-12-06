@@ -19,22 +19,30 @@ insert into public.params (key, value, secao, ordem, fmt, descr) values
  ('Stoch_Sobrecomprado', 80, 'Estocástico', 5, 'num', '%K lento ≥ isto = sobrecomprado (A). Só informativo.')
 on conflict (key) do nothing;
 
--- v_tt usa pr.* (a lista de colunas é fixada na criação): recriar v_tt e as views que dependem dela
-drop view if exists public.v_funil;
-drop view if exists public.v_candidatas;
-drop view if exists public.v_tt;
+-- v_tt usava pr.* (a lista de colunas é fixada na criação). Para não apagar views, as colunas de precos
+-- passam a ser listadas uma a uma, na mesma ordem, e as novas vão no fim (create or replace só aceita
+-- colunas novas no fim).
 
 -- ---------------------------------------------------------------- Trend Template (igual à 002 + estocástico no fim)
-create view public.v_tt with (security_invoker = true) as
+create or replace view public.v_tt with (security_invoker = true) as
 select
-  x.*,
+  x.ticker, x.run_id, x.nome, x.setor, x.industria, x.mcap_m, x.data,
+  x.fech, x.mm50, x.mm150, x.mm200, x.mm200_22d, x.mm200_84d, x.max52, x.min52,
+  x.volmed50, x.volhoje, x.adv_m, x.ret3m, x.ret6m, x.ret9m, x.ret12m,
+  x.rs_bruto, x.rs_pct, x.hv20, x.atr14_pct, x.updown_vol50, x.buscado,
+  x.acima_min52, x.da_max52, x.c1, x.c2, x.c3, x.c3_pref, x.c4, x.c5, x.c6, x.c7, x.c8,
   (c1 and c2 and c3 and c4 and c5 and c6 and c7)                  as tt7,      -- sem RS
   (c1 and c2 and c3 and c4 and c5 and c6 and c7 and c8)           as tt8,
   (c1::int + c2::int + c3::int + c4::int + c5::int + c6::int + c7::int + c8::int) as n_ok,
-  coalesce(x.rs_pct >= public.p('RS_Alvo'), false)                as rs_alvo
+  coalesce(x.rs_pct >= public.p('RS_Alvo'), false)                as rs_alvo,
+  -- estocástico (novo, no fim)
+  x.stoch_k, x.stoch_d, x.stoch_k_ant, x.stoch_sobrevendido, x.stoch_sobrecomprado, x.stoch_virando
 from (
   select
-    pr.*,
+    pr.ticker, pr.run_id, pr.nome, pr.setor, pr.industria, pr.mcap_m, pr.data,
+    pr.fech, pr.mm50, pr.mm150, pr.mm200, pr.mm200_22d, pr.mm200_84d, pr.max52, pr.min52,
+    pr.volmed50, pr.volhoje, pr.adv_m, pr.ret3m, pr.ret6m, pr.ret9m, pr.ret12m,
+    pr.rs_bruto, pr.rs_pct, pr.hv20, pr.atr14_pct, pr.updown_vol50, pr.buscado,
     case when pr.min52 > 0 then pr.fech / pr.min52 - 1 end         as acima_min52,
     case when pr.max52 > 0 then pr.fech / pr.max52 - 1 end         as da_max52,
     coalesce(pr.fech > pr.mm150 and pr.fech > pr.mm200, false)     as c1,
@@ -46,6 +54,7 @@ from (
     coalesce(pr.fech >= pr.min52 * (1 + public.p('TT_AcimaMin52s')), false) as c6,
     coalesce(pr.fech >= pr.max52 * (1 - public.p('TT_AbaixoMax52s')), false) as c7,
     coalesce(pr.rs_pct >= public.p('RS_Min'), false)               as c8,
+    pr.stoch_k, pr.stoch_d, pr.stoch_k_ant,
     -- Estocástico lento (A). Sem dado → nulo ("—" no portal)
     case when pr.stoch_k is not null then pr.stoch_k <= public.p('Stoch_Sobrevendido') end  as stoch_sobrevendido,
     case when pr.stoch_k is not null then pr.stoch_k >= public.p('Stoch_Sobrecomprado') end as stoch_sobrecomprado,
@@ -56,7 +65,7 @@ from (
 ) x;
 
 -- ---------------------------------------------------------------- Candidatas (igual à 006 + estocástico no fim)
-create view public.v_candidatas with (security_invoker = true) as
+create or replace view public.v_candidatas with (security_invoker = true) as
 select
   t.ticker, t.nome, t.setor, t.industria, t.mcap_m, t.fech, t.rs_pct, t.rs_alvo,
   t.acima_min52, t.da_max52, t.c3_pref, t.hv20, t.adv_m, t.volhoje, t.volmed50,
@@ -75,7 +84,7 @@ left join public.v_opc  o on o.ticker = t.ticker
 where t.tt8;
 
 -- ---------------------------------------------------------------- Funil (igual à 006 + TT 8/8 sobrevendidas no fim)
-create view public.v_funil with (security_invoker = true) as
+create or replace view public.v_funil with (security_invoker = true) as
 select
   (select id from public.scan_runs order by executed_at desc limit 1)          as run_id,
   (select executed_at from public.scan_runs order by executed_at desc limit 1) as executado_em,
