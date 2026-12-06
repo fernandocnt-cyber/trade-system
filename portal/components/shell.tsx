@@ -7,12 +7,12 @@ import { supa } from "@/lib/supabase/client";
 
 const NAV = [
   { sep: "Visão" },
-  { href: "/", label: "Mercado e funil" },
+  { href: "/", label: "Mercado" },
   { sep: "Seleção" },
-  { href: "/triagem", label: "Triagem (Trend Template)" },
-  { href: "/fundamentos", label: "Fundamentos (SEPA)" },
-  { href: "/melhores", label: "Melhores (técnica + fund.)" },
-  { href: "/candidatas", label: "Candidatas (sua lista ★)" },
+  { href: "/triagem", label: "Triagem" },
+  { href: "/fundamentos", label: "Fundamentos" },
+  { href: "/melhores", label: "Melhores" },
+  { href: "/candidatas", label: "Candidatas" },
   { sep: "Sistema" },
   { href: "/parametros", label: "Parâmetros" },
 ] as const;

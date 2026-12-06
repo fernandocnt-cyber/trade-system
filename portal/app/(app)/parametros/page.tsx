@@ -43,7 +43,7 @@ export default function Parametros() {
       <div className="page-h">
         <div>
           <h1>Parâmetros</h1>
-          <p>(M) = regra de Minervini · (A) = adaptação. O botão on/off liga ou desliga cada filtro: desligado, ele deixa de cortar ações (o valor fica guardado). Mudanças recalculam triagem, candidatas e limites na hora.</p>
+          <p>(M) = regra de Minervini · (A) = adaptação. O interruptor liga ou desliga cada parâmetro: desligado, a regra que o usa deixa de valer (o valor fica guardado). Mudanças recalculam triagem, candidatas e limites na hora.</p>
         </div>
         <button onClick={salvar} disabled={!pend}>Salvar {pend ? `(${pend})` : ""}</button>
       </div>
@@ -59,11 +59,10 @@ export default function Parametros() {
                   return (
                     <tr key={p.key} className={p.ativo === false ? "dim" : ""}>
                       <td style={{ width: 64 }}>
-                        {p.neutro === null || p.neutro === undefined
-                          ? <span className="muted small" title="Valor de cálculo: não tem como desligar">—</span>
-                          : <button className={`liga ${p.ativo === false ? "" : "on"}`} aria-pressed={p.ativo !== false}
-                              title={p.ativo === false ? "Desligado: o filtro não se aplica. Toque para ligar." : "Ligado. Toque para desligar este filtro."}
-                              onClick={() => ligar(p.key, p.ativo === false)}>{p.ativo === false ? "off" : "on"}</button>}
+                        <button role="switch" className={`chave ${p.ativo === false ? "" : "on"}`} aria-checked={p.ativo !== false}
+                          aria-label={`${p.key}: ${p.ativo === false ? "desligado" : "ligado"}`}
+                          title={p.ativo === false ? "Desligado: a regra que usa este parâmetro não se aplica. Toque para ligar." : "Ligado. Toque para desligar."}
+                          onClick={() => ligar(p.key, p.ativo === false)}><span /></button>
                       </td>
                       <td style={{ width: 120 }}>
                         <NumInput value={atual} pctMode={p.fmt === "pct"} step={p.fmt === "int" ? "1" : "any"}

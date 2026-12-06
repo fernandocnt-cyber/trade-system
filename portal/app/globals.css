@@ -141,6 +141,10 @@ button.sm, .btn.sm { padding: 3px 9px; font-size: 12px; }
 button.star { background: none; border: 0; padding: 0 4px; font-size: 18px; line-height: 1; color: var(--muted, #888); cursor: pointer; min-height: 0; box-shadow: none; }
 button.star.on { color: var(--warn); }
 
-/* liga/desliga dos parâmetros */
-button.liga { min-width: 46px; padding: 3px 8px; font-size: 12px; font-weight: 600; border-radius: 12px; background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
-button.liga.on { background: var(--okbg); color: var(--ok); border-color: var(--ok); }
+/* interruptor liga/desliga dos parâmetros (estilo iPhone) */
+button.chave { position: relative; width: 46px; height: 28px; min-height: 0; padding: 0; border-radius: 14px; border: 0; background: var(--line); cursor: pointer; transition: background .2s; box-shadow: none; flex: none; }
+button.chave span { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: transform .2s; }
+button.chave.on { background: var(--ok); }
+button.chave.on span { transform: translateX(18px); }
+button.chave:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { button.chave, button.chave span { transition: none; } }
