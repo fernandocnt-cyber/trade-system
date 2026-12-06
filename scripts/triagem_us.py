@@ -84,6 +84,7 @@ PARAM_DEFAULTS = {
     "Opt_DTEMin": 60, "Opt_DTEMax": 120, "Opt_DeltaAlvo": 0.70,
     "TaxaLivreRisco": 0.04,
     "Stoch_N": 8, "Stoch_SuavK": 3, "Stoch_SuavD": 3,
+    "TT_C1": 1, "TT_C2": 1, "TT_C4": 1, "TT_C5": 1,
     # 010: B3 (valores em R$) e ETFs
     "PrecoMin_BR": 5.0, "ADVMin_BR_M": 20.0, "MCapMin_BR_M": 1000.0, "ETF_Incluir": 1,
     "BR_Tendencia": 1, "BR_AcimaMin52s": 0.15, "BR_AbaixoMax52s": 0.30, "BR_RSMin": 50,
@@ -450,12 +451,14 @@ def estocastico_lento(h, l, c, n=8, suav_k=3, suav_d=3):
 
 
 def trend_template(m, params):
+    # cada regra pode ser desligada no portal (TT_C1, TT_C2, TT_C4, TT_C5 = 0; TT_MM200_DiasMin = 0): desligada = não exige
+    liga = lambda k: float(params.get(k, 1)) > 0
     try:
-        c1 = m["Fech"] > m["MM150"] and m["Fech"] > m["MM200"]
-        c2 = m["MM150"] > m["MM200"]
-        c3 = m["MM200"] > m["MM200_22d"]
-        c4 = m["MM50"] > m["MM150"] > m["MM200"]
-        c5 = m["Fech"] > m["MM50"]
+        c1 = not liga("TT_C1") or (m["Fech"] > m["MM150"] and m["Fech"] > m["MM200"])
+        c2 = not liga("TT_C2") or m["MM150"] > m["MM200"]
+        c3 = not liga("TT_MM200_DiasMin") or m["MM200"] > m["MM200_22d"]
+        c4 = not liga("TT_C4") or m["MM50"] > m["MM150"] > m["MM200"]
+        c5 = not liga("TT_C5") or m["Fech"] > m["MM50"]
         c6 = m["Fech"] >= m["Min52s"] * (1 + float(params["TT_AcimaMin52s"]))
         c7 = m["Fech"] >= m["Max52s"] * (1 - float(params["TT_AbaixoMax52s"]))
         return bool(c1 and c2 and c3 and c4 and c5 and c6 and c7)
