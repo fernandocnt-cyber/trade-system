@@ -43,7 +43,7 @@ scripts/triagem_us.py  ──(pós-mercado, no PC dele)──►  Supabase (Post
 | SEC | `SEC_USER_AGENT` no `scripts/.env` ("Nome email"), exigido pela SEC para baixar receita/lucro trimestrais |
 
 O conector do Supabase/Vercel no Claude pode estar ligado à conta da Conartes; confirmar a org/time antes de
-qualquer operação. Migrações estão em `db/migrations/` (001→009), na ordem. Cada uma precisa ser aplicada antes de a triagem
+qualquer operação. Migrações estão em `db/migrations/` (001→010), na ordem. Cada uma precisa ser aplicada antes de a triagem
 gravar as colunas novas (o script ignora colunas que ainda não existem e avisa no log).
 
 ## Comandos
@@ -81,5 +81,8 @@ aviso; o script registra falhas em `obs` e segue. Há cache diário em `scripts/
   O vigia também faz a rodada diária seg–sex a partir de `Triagem_HoraAuto` (19h).
 - Primeira triagem real carregada em 03/12 (universo parcial de 398 ações no banco; o funil registra 1.776).
 - Script instalado no PC dele em 06/12 (carga completa ok). Migração 008 aplicada em 06/12; falta rodar `instalar_vigia.bat` no PC.
+- B3 e ETFs no universo em 06/12 (migração 010 aplicada): `precos.mercado` ('US'|'BR') e `precos.tipo` ('acao'|'etf');
+  ticker da B3 sem ".SA" no banco (o script usa ".SA" no Yahoo). `--mercados us,br` (padrão) — só os mercados da rodada
+  são substituídos em `precos`. Telas com filtro Todos/EUA/B3/ETFs; preços da B3 em R$.
 - Pendências e próxima etapa: `docs/roadmap.md`. A mais imediata: **filtro de esticamento** (ele notou que o funil
   só trazia ações esticadas) — proposta feita, aguardando o ok dele.

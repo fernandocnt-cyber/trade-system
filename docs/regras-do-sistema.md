@@ -59,6 +59,20 @@ risco e disciplina não flexibilizam.
   na ação-mãe, gatilho de preço escrito, entrada no radar da véspera e tag de fonte no diário. Fonte com expectância negativa
   após 30 trades é cortada.
 
+- **U-triagem (A, 06/12/2026)** Ações e ETFs da B3 entram na triagem diária junto com os EUA (migração 010):
+  lista pela brapi.dev (gratuita), preços do Yahoo (.SA), filtros em R$ (`PrecoMin_BR` = 5, `ADVMin_BR_M` = 20,
+  `MCapMin_BR_M` = 1.000). RS = percentil só entre ações da B3 (nunca misturado com os EUA). Tendência pelo **T-long**
+  acima (`BR_Tendencia` = 1; `BR_AcimaMin52s` 15%, `BR_AbaixoMax52s` 30%, `BR_RSMin` 50); com 0, usa o TT 8/8.
+  Fundamentos só pelo Yahoo (sem SEC). Opções: ainda sem fonte gratuita → filtro não se aplica enquanto
+  `BR_ExigeOpcoes` = 0 (conferir a série no Profit). O U completo (liquidez de séries ATM/ITM) depende dessa fonte.
+
+## 1c. ETFs (A, 06/12/2026)
+
+- ETFs dos EUA (screener da Nasdaq) e da B3 (brapi) entram no universo (`ETF_Incluir` = 1). Alavancados, inversos,
+  de volatilidade e de renda com opções ficam de fora (distorcem RS e Trend Template). Mesma liquidez mínima das ações.
+- RS do ETF: encaixado na distribuição das ações do seu mercado (não muda o RS das ações). Tendência: TT 8/8 (EUA) ou T-long (B3).
+- Fundamentos não se aplicam (n/a): para ser candidato basta tendência + opções (ETF dos EUA). Minervini não trata de ETFs (A).
+
 ## 2. Tiers (multiplicam o tamanho da fase)
 
 | Tier | Descrição | Fator |

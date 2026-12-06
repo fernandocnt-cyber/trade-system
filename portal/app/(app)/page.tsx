@@ -18,7 +18,8 @@ export default function Mercado() {
   const l: any = livro.data || {};
   const p: Record<string, number> = Object.fromEntries((params.data || []).map((r: any) => [r.key, Number(r.value)]));
   const m = f.mercado || {};
-  const pctTT = f.n_universo ? f.n_tt7 / f.n_universo : null;
+  // termômetro: % das ações dos EUA no TT 1–7 (o script grava pct_tt7 só com ações dos EUA; B3 e ETFs ficam fora)
+  const pctTT = typeof m.pct_tt7 === "number" ? m.pct_tt7 : f.n_universo ? f.n_tt7 / f.n_universo : null;
   const spy = m.SPY || {};
   const spyAcima50 = spy.fech && spy.mm50 ? spy.fech > spy.mm50 : null;
   const spyAcima200 = spy.fech && spy.mm200 ? spy.fech > spy.mm200 : null;
@@ -35,10 +36,16 @@ export default function Mercado() {
 
   const etapas = [
     { l: "Universo (preço, market cap, liquidez)", v: f.n_universo },
+    ...(f.n_br_acoes || f.n_etfs ? [
+      { l: "  …ações EUA", v: f.n_us_acoes },
+      { l: "  …ações B3", v: f.n_br_acoes },
+      { l: "  …ETFs (EUA + B3)", v: f.n_etfs },
+    ] : []),
     { l: "Trend Template — critérios 1 a 7", v: f.n_tt7 },
     { l: "Trend Template 8/8 (com RS mínimo)", v: f.n_tt8 },
     { l: "  …com RS no alvo", v: f.n_rs_alvo },
     ...(f.n_tt8_sobrevendido !== undefined ? [{ l: "  …com estocástico sobrevendido", v: f.n_tt8_sobrevendido }] : []),
+    ...(f.n_br_acoes ? [{ l: "B3 no T-long (regra 1b)", v: f.n_br_tlong }] : []),
     { l: "Fundamentos com nota ≥ mínimo", v: f.n_fund_ok },
     { l: "Opções líquidas (spread, OI, vencimento)", v: f.n_opc_ok },
     { l: "PASSAM EM TUDO", v: f.n_candidatas, final: true },
@@ -96,7 +103,7 @@ export default function Mercado() {
           <table className="tbl">
             <thead><tr><th>Índice</th><th style={{ textAlign: "right" }}>Fech.</th><th style={{ textAlign: "right" }}>MM50</th><th style={{ textAlign: "right" }}>MM200</th><th>&gt; MM50</th><th>&gt; MM200</th><th style={{ textAlign: "right" }}>3m</th><th style={{ textAlign: "right" }}>12m</th></tr></thead>
             <tbody>
-              {["SPY", "QQQ", "IWM"].map((t) => {
+              {["SPY", "QQQ", "IWM", "IBOV", "SMAL11"].filter((t) => ["SPY", "QQQ", "IWM"].includes(t) || m[t]).map((t) => {
                 const x = m[t] || {};
                 return (
                   <tr key={t}>
