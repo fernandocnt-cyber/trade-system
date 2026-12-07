@@ -20,6 +20,8 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
+REM notebook: deixa rodar na bateria (o padrao do Windows e nao iniciar na bateria)
+powershell -NoProfile -Command "$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable; Set-ScheduledTask -TaskName 'TradeSystem Vigia' -Settings $s | Out-Null"
 echo.
 echo Python usado: %PYW%
 echo Vigia instalado. Teste: clique em "Atualizar triagem" no portal; em ate 2 minutos o status muda para "rodando".
