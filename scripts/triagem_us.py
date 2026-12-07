@@ -590,16 +590,174 @@ def sec_trimestres(t):
     return {d: {"rev": v, "ni": perto(d, ni), "gp": perto(d, gp)} for d, v in rev.items()}
 
 
-def junta_dre(sec, yahoo):
-    """Série trimestral (mais recente primeiro) unindo SEC e Yahoo. SEC é a base; o Yahoo entra
-    nos trimestres que a SEC ainda não tem (o 10-Q sai dias/semanas depois do balanço)."""
+# ----------------------------------------------------------------------------
+# 3b) B3: DRE trimestral pela CVM (dados abertos, oficiais e gratuitos)
+#     ITR (1º–3º trimestres) + DFP (ano; 4º tri = ano − 9 meses) + FCA (ticker → CNPJ)
+# ----------------------------------------------------------------------------
+CVM_BASE = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC"
+CVM_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saida", "cvm")
+CVM_DIAS = 7  # a CVM atualiza os arquivos toda semana
+_CVM = {"carregado": False, "q": {}, "tk": {}, "erro": None}
+
+
+def _cvm_baixa(tipo, ano):
+    """Baixa (ou reaproveita, se tiver menos de CVM_DIAS) o zip anual da CVM. None se não existir."""
+    import requests
+    os.makedirs(CVM_DIR, exist_ok=True)
+    nome = f"{tipo.lower()}_cia_aberta_{ano}.zip"
+    arq = os.path.join(CVM_DIR, nome)
+    if os.path.exists(arq) and time.time() - os.path.getmtime(arq) < CVM_DIAS * 86400:
+        return arq
+    try:
+        r = requests.get(f"{CVM_BASE}/{tipo}/DADOS/{nome}", headers=HDR, timeout=180, stream=True)
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        tmp = arq + ".tmp"
+        with open(tmp, "wb") as fh:
+            for bloco in r.iter_content(1 << 20):
+                fh.write(bloco)
+        os.replace(tmp, arq)
+        log(f"  CVM: {nome} baixado ({os.path.getsize(arq) / 1e6:.0f} MB)")
+    except Exception as e:
+        if not os.path.exists(arq):
+            log(f"  aviso: CVM {nome} falhou ({str(e)[:80]})")
+            return None
+        log(f"  aviso: CVM {nome} não atualizou ({str(e)[:60]}); usando a cópia antiga")
+    return arq
+
+
+def _cvm_dre(zipf, tipo, ano):
+    """Linhas da DRE (receita 3.01, resultado bruto 3.03, contas de 2º nível e LPA 3.99.01.xx), consolidada
+    quando houver, senão individual."""
+    import zipfile
+    import pandas as pd
+    cols = ["CNPJ_CIA", "DT_REFER", "VERSAO", "ESCALA_MOEDA", "DT_INI_EXERC", "DT_FIM_EXERC",
+            "CD_CONTA", "DS_CONTA", "VL_CONTA"]
+    partes = []
+    with zipfile.ZipFile(zipf) as z:
+        for sufixo in ("con", "ind"):
+            nome = f"{tipo.lower()}_cia_aberta_DRE_{sufixo}_{ano}.csv"
+            if nome not in z.namelist():
+                continue
+            df = pd.read_csv(z.open(nome), sep=";", encoding="latin-1", dtype=str, usecols=cols)
+            df = df[df["CD_CONTA"].str.match(r"^3\.\d\d$|^3\.99\.01\.\d\d$")]
+            df["con"] = sufixo == "con"
+            partes.append(df)
+    return pd.concat(partes, ignore_index=True) if partes else None
+
+
+def _cvm_tickers():
+    """Código de negociação → CNPJ pelo Formulário Cadastral (FCA), o mais recente disponível."""
+    import zipfile
+    import pandas as pd
+    ano = dt.date.today().year
+    for a in (ano, ano - 1):
+        zf = _cvm_baixa("FCA", a)
+        if not zf:
+            continue
+        with zipfile.ZipFile(zf) as z:
+            nome = next((n for n in z.namelist() if "valor_mobiliario" in n), None)
+            if not nome:
+                continue
+            df = pd.read_csv(z.open(nome), sep=";", encoding="latin-1", dtype=str)
+        ccnpj = next(c for c in df.columns if c.lower().startswith("cnpj"))
+        ccod = next(c for c in df.columns if "negocia" in c.lower() and "codigo" in c.lower().replace("ó", "o"))
+        df = df.dropna(subset=[ccod])
+        return {str(k).strip().upper(): v for k, v in zip(df[ccod], df[ccnpj])}
+    return {}
+
+
+def _cvm_carrega():
+    """Monta, uma vez por rodada, a série trimestral {CNPJ: {fim: {rev, gp, ni, eps}}}."""
+    import pandas as pd
+    _CVM["carregado"] = True
+    try:
+        _CVM["tk"] = _cvm_tickers()
+        ano = dt.date.today().year
+        frames = []
+        for tipo in ("ITR", "DFP"):
+            for a in (ano, ano - 1, ano - 2, ano - 3):
+                zf = _cvm_baixa(tipo, a)
+                if zf:
+                    d = _cvm_dre(zf, tipo, a)
+                    if d is not None:
+                        frames.append(d)
+        if not frames or not _CVM["tk"]:
+            _CVM["erro"] = "sem arquivos da CVM"
+            return
+        df = pd.concat(frames, ignore_index=True)
+        # versão mais recente de cada documento (reapresentações)
+        df["VERSAO"] = pd.to_numeric(df["VERSAO"], errors="coerce").fillna(1)
+        df = df[df["VERSAO"] == df.groupby(["CNPJ_CIA", "DT_REFER"])["VERSAO"].transform("max")]
+        # consolidada quando a empresa tem; senão individual
+        tem_con = df.groupby("CNPJ_CIA")["con"].transform("max")
+        df = df[df["con"] == tem_con]
+        v = pd.to_numeric(df["VL_CONTA"], errors="coerce")
+        esc = df["ESCALA_MOEDA"].fillna("").str.upper().eq("MIL") & ~df["CD_CONTA"].str.startswith("3.99")
+        df["v"] = v.where(~esc, v * 1000)
+        df["ini"] = pd.to_datetime(df["DT_INI_EXERC"], errors="coerce").dt.date
+        df["fim"] = pd.to_datetime(df["DT_FIM_EXERC"], errors="coerce").dt.date
+        df = df.dropna(subset=["ini", "fim", "v"])
+        # lucro do período: a conta de 2º nível "Lucro/Prejuízo ... do Período/Exercício" (3.11 na maioria)
+        eh_ll = df["CD_CONTA"].str.match(r"^3\.\d\d$") & df["DS_CONTA"].fillna("").str.contains(
+            r"lucro.*(per[ií]odo|exerc[ií]cio)|preju[ií]zo.*(per[ií]odo|exerc[ií]cio)", case=False, regex=True)
+        cod_ll = df[eh_ll].groupby("CNPJ_CIA")["CD_CONTA"].max()
+        df["campo"] = None
+        df.loc[df["CD_CONTA"] == "3.01", "campo"] = "rev"
+        df.loc[df["CD_CONTA"] == "3.03", "campo"] = "gp"
+        df.loc[df["CD_CONTA"] == df["CNPJ_CIA"].map(cod_ll), "campo"] = "ni"
+        lpa = df[df["CD_CONTA"].str.startswith("3.99.01.")]
+        lpa = lpa[lpa["CD_CONTA"] == lpa.groupby("CNPJ_CIA")["CD_CONTA"].transform("min")]  # 1ª classe (ON)
+        df.loc[lpa.index, "campo"] = "eps"
+        df = df.dropna(subset=["campo"]).drop_duplicates(["CNPJ_CIA", "campo", "ini", "fim"], keep="last")
+        per = {}  # CNPJ → {(ini, fim): {campo: valor}}
+        for r in df.itertuples(index=False):
+            per.setdefault(r.CNPJ_CIA, {}).setdefault((r.ini, r.fim), {})[r.campo] = r.v
+        q = {}
+        for cnpj, pp in per.items():
+            s = {}
+            fins = sorted({f for (_, f) in pp})
+            for f in fins:
+                tri = next((vals for (i, ff), vals in pp.items() if ff == f and 80 <= (f - i).days <= 100), None)
+                if tri is None and f.month == 12:
+                    # 4º trimestre = ano − 9 meses (a DFP só traz o ano)
+                    ano_v = next((vals for (i, ff), vals in pp.items() if ff == f and (f - i).days > 350), None)
+                    nove = next((vals for (i, ff), vals in pp.items()
+                                 if ff.year == f.year and ff.month == 9 and i == dt.date(f.year, 1, 1)), None)
+                    if ano_v and nove:
+                        tri = {k: ano_v[k] - nove[k] for k in ano_v if k in nove}
+                if tri and tri.get("rev") is not None:
+                    s[f] = tri
+            if s:
+                q[cnpj] = s
+        _CVM["q"] = q
+        log(f"  CVM: DRE trimestral de {len(q)} empresas; {len(_CVM['tk'])} códigos de negociação")
+    except Exception as e:
+        _CVM["erro"] = f"{e.__class__.__name__}: {str(e)[:80]}"
+        log(f"  aviso: CVM falhou ({_CVM['erro']}) — B3 segue só com o Yahoo")
+
+
+def cvm_trimestres(t):
+    """{fim: {"rev", "gp", "ni", "eps"}} de uma ação da B3 pela CVM; {} se não achar."""
+    if not _CVM["carregado"]:
+        _cvm_carrega()
+    cnpj = _CVM["tk"].get(t.upper())
+    if not cnpj:  # outra classe da mesma empresa (PETR3 ↔ PETR4, unit)
+        cnpj = next((c for k, c in _CVM["tk"].items() if k[:4] == t[:4].upper()), None)
+    return dict(_CVM["q"].get(cnpj, {})) if cnpj else {}
+
+
+def junta_dre(sec, yahoo, nome="SEC"):
+    """Série trimestral (mais recente primeiro) unindo SEC (ou CVM) e Yahoo. A fonte oficial é a base; o Yahoo
+    entra nos trimestres que ela ainda não tem (o 10-Q/ITR sai dias/semanas depois do balanço)."""
     serie = dict(sec)
     for d, v in yahoo.items():
         if v.get("rev") is None:
             continue
         if not any(abs((d - x).days) <= 10 for x in serie):
             serie[d] = v
-    fonte = "SEC+Yahoo" if sec and len(serie) > len(sec) else ("SEC" if sec else ("Yahoo" if serie else None))
+    fonte = f"{nome}+Yahoo" if sec and len(serie) > len(sec) else (nome if sec else ("Yahoo" if serie else None))
     return sorted(serie.items(), key=lambda kv: kv[0], reverse=True), fonte
 
 
@@ -670,6 +828,28 @@ def fundamentos(t, spot, r_retry=2, ysym=None, usa_sec=True):
             if attempt == r_retry:
                 out["Obs"] += f"earnings_dates: {str(e)[:60]}; "
             time.sleep(2)
+    cv = {}
+    eps_e_lucro = False
+    if not usa_sec:
+        # B3: lucro por ação oficial da CVM (ITR/DFP), no lugar do EPS do Yahoo (A)
+        try:
+            cv = cvm_trimestres(t)
+        except Exception as e:
+            out["Obs"] += f"CVM: {str(e)[:60]}; "
+        if cv:
+            fins = sorted(cv, reverse=True)
+            # só trimestres seguidos (sem buraco), para EPS_Q0..Q7 casarem com o ano anterior pela posição
+            n = 1
+            while n < len(fins) and 80 <= (fins[n - 1] - fins[n]).days <= 100:
+                n += 1
+            fins = fins[:n]
+            seq = [cv[f].get("eps") for f in fins]
+            if sum(x is not None for x in seq[:8]) < 5:
+                seq = [cv[f].get("ni") for f in fins]  # sem LPA: lucro líquido (mesmo crescimento se as ações não mudaram)
+                eps_e_lucro = True
+                out["Obs"] += "B3: crescimento do lucro pelo lucro líquido (sem LPA na CVM); "
+            eps = seq[:8]
+            last = last or fins[0]
     out["UltBalanco"] = last
     out["ProxBalanco"] = nxt
     for i in range(8):
@@ -683,7 +863,7 @@ def fundamentos(t, spot, r_retry=2, ysym=None, usa_sec=True):
         if i <= 1 and a is not None and b is not None and b <= 0 and a > 0:
             turn = True
     out["Turnaround"] = "S" if turn else "N"
-    if len(eps) >= 4 and spot and all(x is not None for x in eps[:4]) and sum(eps[:4]) > 0:
+    if not eps_e_lucro and len(eps) >= 4 and spot and all(x is not None for x in eps[:4]) and sum(eps[:4]) > 0:
         out["PE_trailing"] = spot / sum(eps[:4])
     # --- DRE trimestral (receita, lucro, margens): SEC EDGAR + Yahoo para o trimestre mais recente
     yq = {}
@@ -701,16 +881,16 @@ def fundamentos(t, spot, r_retry=2, ysym=None, usa_sec=True):
         out["Obs"] += f"DRE yahoo: {str(e)[:60]}; "
     sq = {}
     try:
-        sq = sec_trimestres(t) if usa_sec else {}
+        sq = sec_trimestres(t) if usa_sec else {f: {k: v[k] for k in ("rev", "ni", "gp") if k in v} for f, v in cv.items()}
     except Exception as e:
         out["Obs"] += f"DRE sec: {str(e)[:60]}; "
-    if not usa_sec:
-        out["Obs"] += "B3: DRE só pelo Yahoo (sem SEC); "
-    serie, fonte = junta_dre(sq, yq)
+    if not usa_sec and not sq:
+        out["Obs"] += "B3: sem DRE na CVM, só Yahoo; "
+    serie, fonte = junta_dre(sq, yq, "SEC" if usa_sec else "CVM")
     out["Fonte_DRE"] = fonte
     out["Trim_DRE"] = len(serie)
     out.update(metricas_dre(serie))
-    if not usa_sec:
+    if not usa_sec and not sq:
         # só Yahoo (B3): trimestre-base minúsculo gera receita a/a absurda → descarta acima de +500% (A)
         for k in [c for c in out if c.startswith("Recg_")]:
             v = out.get(k)
