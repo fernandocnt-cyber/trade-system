@@ -48,7 +48,8 @@ baixa as cotações, calcula o Trend Template, RS, fundamentos e opções e grav
 ## Fontes de dados (gratuitas, não oficiais)
 
 - Universo, setor e market cap: Nasdaq screener (ações e ETFs dos EUA); brapi.dev, lista pública sem token (B3).
-- B3: preços pelo Yahoo com sufixo `.SA`; fundamentos só pelo Yahoo (sem SEC); opções ainda sem fonte.
+- B3: preços pelo Yahoo com sufixo `.SA`; fundamentos (receita, lucro, margens, LPA trimestrais) pela CVM —
+  dados abertos de ITR/DFP/FCA, baixados uma vez por semana em `saida\cvm` (~100–300 MB na primeira vez).
 - Preços, datas de balanço, EPS, surpresas e estimativas: Yahoo Finance via `yfinance`.
 - Receita e lucro trimestrais (8+ trimestres, para aceleração e Código 33): SEC EDGAR (XBRL), com o Yahoo
   cobrindo o trimestre recém-divulgado enquanto o 10-Q não sai.

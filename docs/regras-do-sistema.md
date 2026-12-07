@@ -63,7 +63,10 @@ risco e disciplina não flexibilizam.
   lista pela brapi.dev (gratuita), preços do Yahoo (.SA), filtros em R$ (`PrecoMin_BR` = 5, `ADVMin_BR_M` = 20,
   `MCapMin_BR_M` = 1.000). RS = percentil só entre ações da B3 (nunca misturado com os EUA). Tendência pelo **T-long**
   acima (`BR_Tendencia` = 1; `BR_AcimaMin52s` 15%, `BR_AbaixoMax52s` 30%, `BR_RSMin` 50); com 0, usa o TT 8/8.
-  Fundamentos só pelo Yahoo (sem SEC). Opções: ainda sem fonte gratuita → filtro não se aplica enquanto
+  Fundamentos da B3 pela CVM (dados abertos oficiais, desde 07/12/2026): receita, lucro, margens e LPA trimestrais
+  do ITR/DFP (4º tri = ano − 9 meses; consolidado quando houver); o Yahoo só completa o trimestre que a CVM ainda
+  não publicou e dá surpresas/estimativas. Sem LPA na CVM, o crescimento do lucro usa o lucro líquido (A).
+  Bancos e seguradoras: a receita da CVM é de intermediação/prêmios, não comparável → receita e margem ficam fora da nota (A). Opções: ainda sem fonte gratuita → filtro não se aplica enquanto
   `BR_ExigeOpcoes` = 0 (conferir a série no Profit). O U completo (liquidez de séries ATM/ITM) depende dessa fonte.
 
 ## 1c. ETFs (A, 06/12/2026)
