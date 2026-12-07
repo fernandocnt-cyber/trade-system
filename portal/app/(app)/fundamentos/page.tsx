@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { supa } from "@/lib/supabase/client";
-import { Bool, Col, Estrela, Grafico, Mercado, MercadoSel, Msg, Table, Tk, noMercado, useData, useSelecao } from "@/components/ui";
+import { Bool, Col, Estrela, Grafico, Trunc, Mercado, MercadoSel, Msg, Table, Tk, noMercado, useData, useSelecao } from "@/components/ui";
 import { date, num, pct } from "@/lib/fmt";
 
 // Filtros SEPA (M = Minervini · A = adaptação nossa). Todos os marcados precisam passar.
@@ -59,7 +59,7 @@ export default function Fundamentos() {
   const cols: Col[] = [
     { key: "star", label: "★", align: "center", sortValue: (r) => sel.has(r.ticker), render: (r) => <Estrela t={r.ticker} sel={sel} />, title: "Isolar em Candidatas" },
     { key: "ticker", label: "Ticker", render: (r) => <Tk r={r} /> },
-    { key: "setor", label: "Setor", render: (r) => <span className="muted">{(r.setor || "").slice(0, 22)}</span> },
+    { key: "setor", label: "Setor", render: (r) => <Trunc v={r.setor} w={100} /> },
     { key: "rs_pct", label: "RS", align: "right" },
     { key: "nota", label: "Nota", align: "right", render: (r) => <b className={r.nota_ok ? "ok" : "bad"}>{num(r.nota, 0)}</b> },
     { key: "epsg_q0", label: "EPS Q0", align: "right", render: (r) => g(r.epsg_q0), title: "EPS a/a do último trimestre" },

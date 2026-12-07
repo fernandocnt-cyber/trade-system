@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { supa } from "@/lib/supabase/client";
-import { Bool, Col, Estoc, Estrela, Grafico, Mercado, MercadoSel, Msg, Table, Tk, noMercado, useData, useSelecao } from "@/components/ui";
+import { Bool, Col, Estoc, Estrela, Grafico, Trunc, Mercado, MercadoSel, Msg, Table, Tk, noMercado, useData, useSelecao } from "@/components/ui";
 import { date, num, pct } from "@/lib/fmt";
 
 // Melhores (A: só exibição, ordem e filtros; não muda o funil).
@@ -67,7 +67,7 @@ export default function Melhores() {
   const cols: Col[] = [
     { key: "star", label: "★", align: "center", sortValue: (r) => sel.has(r.ticker), render: (r) => <Estrela t={r.ticker} sel={sel} />, title: "Isolar em Candidatas" },
     { key: "ticker", label: "Ticker", render: (r) => <Tk r={r} /> },
-    { key: "setor", label: "Setor", render: (r) => <span className="muted">{(r.setor || "").slice(0, 22)}</span> },
+    { key: "setor", label: "Setor", render: (r) => <Trunc v={r.setor} w={120} /> },
     { key: "tec", label: "Nota técnica", align: "center", title: "0–10: os 8 critérios do Trend Template + MM200 subindo há 4 meses + RS no alvo (A)",
       render: (r) => <b className={r.tec >= 9 ? "ok" : ""} title={r.tec_txt}>{r.tec}</b> },
     { key: "nota", label: "Nota fund.", align: "center", title: "Nota SEPA 0–10 (regra S3)",

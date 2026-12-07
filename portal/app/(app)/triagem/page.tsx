@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { supa } from "@/lib/supabase/client";
-import { Bool, Col, Estoc, Estrela, Grafico, Mercado, MercadoSel, Msg, Table, Tk, noMercado, useData, useSelecao } from "@/components/ui";
+import { Bool, Col, Estoc, Estrela, Grafico, Trunc, Mercado, MercadoSel, Msg, Table, Tk, noMercado, useData, useSelecao } from "@/components/ui";
 import { int, num, pct } from "@/lib/fmt";
 
 export default function Triagem() {
@@ -26,8 +26,8 @@ export default function Triagem() {
   const cols: Col[] = [
     { key: "star", label: "★", align: "center", sortValue: (r) => sel.has(r.ticker), render: (r) => <Estrela t={r.ticker} sel={sel} />, title: "Isolar em Candidatas" },
     { key: "ticker", label: "Ticker", render: (r) => <Tk r={r} /> },
-    { key: "nome", label: "Nome", render: (r) => <span className="muted">{(r.nome || "").slice(0, 28)}</span> },
-    { key: "setor", label: "Setor" },
+    { key: "nome", label: "Nome", render: (r) => <Trunc v={r.nome} w={150} /> },
+    { key: "setor", label: "Setor", render: (r) => <Trunc v={r.setor} w={110} /> },
     { key: "fech", label: "Fech.", align: "right", render: (r) => num(r.fech) },
     { key: "rs_pct", label: "RS", align: "right", render: (r) => <b className={r.rs_alvo ? "ok" : ""}>{r.rs_pct ?? "—"}</b> },
     { key: "acima_min52", label: "vs mín 52s", align: "right", render: (r) => pct(r.acima_min52, 0) },

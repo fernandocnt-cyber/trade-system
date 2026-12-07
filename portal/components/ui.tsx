@@ -180,7 +180,19 @@ export function Estoc({ r }: { r: any }) {
 // ---------------------------------------------------------------- gráfico e seleção pessoal
 export function Grafico({ t, m }: { t: string; m?: string }) {
   const sym = m === "BR" ? `BMFBOVESPA:${t}` : t;
-  return <a className="btn ghost sm" href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}`} target="_blank" rel="noreferrer">gráfico</a>;
+  return (
+    <a className="graf" href={`https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}`} target="_blank" rel="noreferrer" title={`Abrir o gráfico de ${t} no TradingView`} aria-label={`gráfico de ${t}`}>
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M1.5 14.5h13" /><path d="M2.5 11l3.5-4 3 2.5 4.5-6" /><path d="M10.5 3.5h3v3" />
+      </svg>
+    </a>
+  );
+}
+
+// Texto longo cortado com reticências; o texto inteiro aparece ao passar o mouse
+export function Trunc({ v, w = 140, muted = true }: { v: any; w?: number; muted?: boolean }) {
+  if (v === null || v === undefined || v === "") return <span className="muted">—</span>;
+  return <span className={`trunc ${muted ? "muted" : ""}`} style={{ maxWidth: w }} title={String(v)}>{v}</span>;
 }
 
 // Ticker com etiqueta de mercado/tipo (B3, ETF)
