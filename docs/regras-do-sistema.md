@@ -65,7 +65,8 @@ risco e disciplina não flexibilizam.
   acima (`BR_Tendencia` = 1; `BR_AcimaMin52s` 15%, `BR_AbaixoMax52s` 30%, `BR_RSMin` 50); com 0, usa o TT 8/8.
   Fundamentos da B3 pela CVM (dados abertos oficiais, desde 07/12/2026): receita, lucro, margens e LPA trimestrais
   do ITR/DFP (4º tri = ano − 9 meses; consolidado quando houver); o Yahoo só completa o trimestre que a CVM ainda
-  não publicou e dá surpresas/estimativas. Sem LPA na CVM, o crescimento do lucro usa o lucro líquido (A). Opções: ainda sem fonte gratuita → filtro não se aplica enquanto
+  não publicou e dá surpresas/estimativas. Sem LPA na CVM, o crescimento do lucro usa o lucro líquido (A).
+  Bancos e seguradoras: a receita da CVM é de intermediação/prêmios, não comparável → receita e margem ficam fora da nota (A). Opções: ainda sem fonte gratuita → filtro não se aplica enquanto
   `BR_ExigeOpcoes` = 0 (conferir a série no Profit). O U completo (liquidez de séries ATM/ITM) depende dessa fonte.
 
 ## 1c. ETFs (A, 06/12/2026)
