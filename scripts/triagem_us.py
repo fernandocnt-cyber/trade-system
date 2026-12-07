@@ -597,7 +597,7 @@ def sec_trimestres(t):
 CVM_BASE = "https://dados.cvm.gov.br/dados/CIA_ABERTA/DOC"
 CVM_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "saida", "cvm")
 CVM_DIAS = 7  # a CVM atualiza os arquivos toda semana
-_CVM = {"carregado": False, "q": {}, "tk": {}, "erro": None}
+_CVM = {"carregado": False, "q": {}, "tk": {}, "fin": set(), "erro": None}
 
 
 def _cvm_baixa(tipo, ano):
@@ -705,12 +705,17 @@ def _cvm_carrega():
         cod_ll = df[eh_ll].groupby("CNPJ_CIA")["CD_CONTA"].max()
         df["campo"] = None
         df.loc[df["CD_CONTA"] == "3.01", "campo"] = "rev"
+        # bancos e seguradoras: 3.01 é receita de intermediação/prêmios, não comparável a vendas (A)
+        _CVM["fin"] = set(df.loc[(df["CD_CONTA"] == "3.01") & df["DS_CONTA"].fillna("").str.contains(
+            r"intermedia|pr[eê]mios|seguro|financeira", case=False, regex=True), "CNPJ_CIA"])
         df.loc[df["CD_CONTA"] == "3.03", "campo"] = "gp"
         df.loc[df["CD_CONTA"] == df["CNPJ_CIA"].map(cod_ll), "campo"] = "ni"
         lpa = df[df["CD_CONTA"].str.startswith("3.99.01.")]
         lpa = lpa[lpa["CD_CONTA"] == lpa.groupby("CNPJ_CIA")["CD_CONTA"].transform("min")]  # 1ª classe (ON)
         df.loc[lpa.index, "campo"] = "eps"
         df = df.dropna(subset=["campo"]).drop_duplicates(["CNPJ_CIA", "campo", "ini", "fim"], keep="last")
+        # LPA = 0 é "não preenchido" em muitas empresas (BBAS3, VALE3...): vira ausente
+        df = df[~((df["campo"] == "eps") & (df["v"] == 0))]
         per = {}  # CNPJ → {(ini, fim): {campo: valor}}
         for r in df.itertuples(index=False):
             per.setdefault(r.CNPJ_CIA, {}).setdefault((r.ini, r.fim), {})[r.campo] = r.v
@@ -726,7 +731,8 @@ def _cvm_carrega():
                     nove = next((vals for (i, ff), vals in pp.items()
                                  if ff.year == f.year and ff.month == 9 and i == dt.date(f.year, 1, 1)), None)
                     if ano_v and nove:
-                        tri = {k: ano_v[k] - nove[k] for k in ano_v if k in nove}
+                        tri = {k: ano_v[k] - nove[k] for k in ano_v
+                               if ano_v.get(k) is not None and nove.get(k) is not None}
                 if tri and tri.get("rev") is not None:
                     s[f] = tri
             if s:
@@ -746,6 +752,12 @@ def cvm_trimestres(t):
     if not cnpj:  # outra classe da mesma empresa (PETR3 ↔ PETR4, unit)
         cnpj = next((c for k, c in _CVM["tk"].items() if k[:4] == t[:4].upper()), None)
     return dict(_CVM["q"].get(cnpj, {})) if cnpj else {}
+
+
+def cvm_financeira(t):
+    """True para banco/seguradora (receita de intermediação ou prêmios)."""
+    cnpj = _CVM["tk"].get(t.upper()) or next((c for k, c in _CVM["tk"].items() if k[:4] == t[:4].upper()), None)
+    return bool(cnpj and cnpj in _CVM["fin"])
 
 
 def junta_dre(sec, yahoo, nome="SEC"):
@@ -844,7 +856,7 @@ def fundamentos(t, spot, r_retry=2, ysym=None, usa_sec=True):
                 n += 1
             fins = fins[:n]
             seq = [cv[f].get("eps") for f in fins]
-            if sum(x is not None for x in seq[:8]) < 5:
+            if any(x is None for x in seq[:8]):  # LPA faltando em algum trimestre: usa o lucro em todos
                 seq = [cv[f].get("ni") for f in fins]  # sem LPA: lucro líquido (mesmo crescimento se as ações não mudaram)
                 eps_e_lucro = True
                 out["Obs"] += "B3: crescimento do lucro pelo lucro líquido (sem LPA na CVM); "
@@ -890,8 +902,12 @@ def fundamentos(t, spot, r_retry=2, ysym=None, usa_sec=True):
     out["Fonte_DRE"] = fonte
     out["Trim_DRE"] = len(serie)
     out.update(metricas_dre(serie))
-    if not usa_sec and not sq:
-        # só Yahoo (B3): trimestre-base minúsculo gera receita a/a absurda → descarta acima de +500% (A)
+    if not usa_sec and sq and cvm_financeira(t):
+        for k in [c for c in out if c.startswith(("Recg_", "MargLiq_", "MargBruta_"))]:
+            out[k] = None
+        out["Obs"] += "banco/seguradora: receita e margem não comparáveis (fora da nota); "
+    if not usa_sec:
+        # B3 (reorganizações, base minúscula): trimestre-base minúsculo gera receita a/a absurda → descarta acima de +500% (A)
         for k in [c for c in out if c.startswith("Recg_")]:
             v = out.get(k)
             if isinstance(v, (int, float)) and v > 5:
