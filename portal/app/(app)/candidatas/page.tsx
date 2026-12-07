@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { supa } from "@/lib/supabase/client";
-import { Bool, Col, Estoc, Estrela, Grafico, Msg, Table, Tk, useData, useSelecao } from "@/components/ui";
+import { Bool, Col, Estoc, Estrela, Grafico, Trunc, Msg, Table, Tk, useData, useSelecao } from "@/components/ui";
 import { date, int, num, pct } from "@/lib/fmt";
 
 // Candidatas = a lista pessoal do Fernando (tabela `selecao`): ações isoladas com ★ em Triagem, Fundamentos ou Melhores.
@@ -38,7 +38,7 @@ export default function Candidatas() {
   const cols: Col[] = [
     { key: "star", label: "★", align: "center", render: (r) => <Estrela t={r.ticker} sel={sel} />, title: "Tirar da lista" },
     { key: "ticker", label: "Ticker", render: (r) => <span id={r.ticker}><Tk r={r} /></span> },
-    { key: "setor", label: "Setor", render: (r) => <span className="muted">{r.setor}</span> },
+    { key: "setor", label: "Setor", render: (r) => <Trunc v={r.setor} w={120} /> },
     { key: "fech", label: "Fech.", align: "right", render: (r) => num(r.fech) },
     { key: "rs_pct", label: "RS", align: "right", render: (r) => <b className={r.rs_alvo ? "ok" : ""}>{r.rs_pct ?? "—"}</b> },
     { key: "n_ok", label: "TT", align: "center", render: (r) => r.n_ok === undefined ? "—" : r.mercado === "BR" && !r.tt8 && r.tlong ? <span className="ok" title="T-long da B3 (regra 1b)">T-long</span> : <span className={r.tt8 ? "ok" : ""}>{r.n_ok}/8</span>, title: "Critérios do Trend Template cumpridos hoje (B3: T-long)" },
