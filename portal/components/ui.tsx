@@ -249,3 +249,23 @@ export function Estrela({ t, sel }: { t: string; sel: ReturnType<typeof useSelec
     </button>
   );
 }
+
+// ---------------------------------------------------------------- temas: performance relativa (A)
+// Retorno relativo (ex.: ação ÷ mercado − 1). Verde acima, vermelho abaixo; fundo mais forte quanto maior a diferença.
+export function Rel({ v, d = 1 }: { v: any; d?: number }) {
+  if (v === null || v === undefined || Number.isNaN(Number(v))) return <span className="muted">—</span>;
+  const x = Number(v);
+  const a = Math.min(Math.abs(x) / 0.3, 1) * 0.35 + 0.05;
+  const bg = x >= 0 ? `rgba(63, 185, 80, ${a})` : `rgba(240, 93, 93, ${a})`;
+  const s = (x > 0 ? "+" : "") + (x * 100).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d }) + "%";
+  return <span className="rel" style={{ background: bg }}>{s}</span>;
+}
+
+export const PERIODOS: [string, string][] = [["1s", "1 sem"], ["1m", "1 mês"], ["3m", "3 meses"], ["6m", "6 meses"], ["12m", "12 meses"]];
+export function PeriodoSel({ v, set }: { v: string; set: (p: string) => void }) {
+  return (
+    <div className="chips" style={{ margin: 0 }}>
+      {PERIODOS.map(([k, l]) => <button key={k} className={v === k ? "on" : ""} onClick={() => set(k)}>{l}</button>)}
+    </div>
+  );
+}
