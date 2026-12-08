@@ -51,6 +51,7 @@ COLS_PRECOS = [
     "Stoch_K", "Stoch_D", "Stoch_K_ant",
     "TT_script", "Fund_buscado", "Opc_buscado",
     "Mercado", "Tipo",  # 010: 'US' | 'BR' e 'acao' | 'etf'
+    "Ret1s", "Ret1m",   # 015: retorno de 5 e 21 pregões (tela Temas)
 ]
 COLS_FUND = [
     "Ticker", "UltBalanco", "ProxBalanco",
@@ -416,6 +417,7 @@ def metricas(t, df, params):
         "MM200_84d": sma_ago(200, int(params["TT_MM200_DiasPref"]) or 84),
         "Max52s": hi52, "Min52s": lo52, "VolMed50": volmed50, "VolHoje": float(v.iloc[-1]),
         "ADV_M": adv, "Ret3m": r3, "Ret6m": r6, "Ret9m": r9, "Ret12m": r12,
+        "Ret1s": ret(5), "Ret1m": ret(21),
         "RS_bruto": rs_bruto, "HV20": hv20, "ATR14_pct": atr14, "UpDownVol50": udr,
         "Stoch_K": sk, "Stoch_D": sd, "Stoch_K_ant": sk_ant,
     }

@@ -154,3 +154,6 @@ button.chave:focus-visible { outline: 2px solid var(--accent); outline-offset: 2
 a.graf { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 22px; border: 1px solid var(--line); border-radius: 6px; color: var(--accent); }
 a.graf:hover { background: var(--panel2); text-decoration: none; }
 .tbl button.star { padding: 0 2px; }
+.rel { display: inline-block; min-width: 54px; padding: 1px 6px; border-radius: 4px; text-align: right; font-variant-numeric: tabular-nums; }
+.x-btn { background: transparent; border: 0; color: var(--muted); padding: 0 4px; cursor: pointer; }
+.x-btn:hover { color: var(--bad); }

@@ -8,6 +8,7 @@ import { supa } from "@/lib/supabase/client";
 const NAV = [
   { sep: "Visão" },
   { href: "/", label: "Mercado" },
+  { href: "/temas", label: "Temas" },
   { sep: "Seleção" },
   { href: "/triagem", label: "Triagem" },
   { href: "/fundamentos", label: "Fundamentos" },
@@ -45,7 +46,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             "sep" in n ? (
               <div key={i} className="sep">{n.sep}</div>
             ) : (
-              <Link key={n.href} href={n.href} className={path === n.href ? "on" : ""}>{n.label}</Link>
+              <Link key={n.href} href={n.href} className={path === n.href || (n.href !== "/" && path.startsWith(n.href + "/")) ? "on" : ""}>{n.label}</Link>
             )
           )}
         </nav>

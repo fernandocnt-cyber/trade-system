@@ -43,7 +43,7 @@ scripts/triagem_us.py  ──(pós-mercado, no PC dele)──►  Supabase (Post
 | SEC | `SEC_USER_AGENT` no `scripts/.env` ("Nome email"), exigido pela SEC para baixar receita/lucro trimestrais |
 
 O conector do Supabase/Vercel no Claude pode estar ligado à conta da Conartes; confirmar a org/time antes de
-qualquer operação. Migrações estão em `db/migrations/` (001→014), na ordem. Cada uma precisa ser aplicada antes de a triagem
+qualquer operação. Migrações estão em `db/migrations/` (001→015), na ordem. Cada uma precisa ser aplicada antes de a triagem
 gravar as colunas novas (o script ignora colunas que ainda não existem e avisa no log).
 
 ## Comandos
@@ -91,5 +91,7 @@ aviso; o script registra falhas em `obs` e segue. Há cache diário em `scripts/
 - B3 e ETFs no universo em 06/12 (migração 010 aplicada): `precos.mercado` ('US'|'BR') e `precos.tipo` ('acao'|'etf');
   ticker da B3 sem ".SA" no banco (o script usa ".SA" no Yahoo). `--mercados us,br` (padrão) — só os mercados da rodada
   são substituídos em `precos`. Telas com filtro Todos/EUA/B3/ETFs; preços da B3 em R$.
+- Tela Temas em 08/12 (migração 015): temas curados (`temas`, `tema_membros`, editáveis no portal) + indústrias automáticas;
+  views `v_grupo_membros`, `v_grupo_acoes`, `v_grupos`; relativo a SPY/BOVA11 e à mediana do grupo. Script grava `ret1s`/`ret1m`.
 - Pendências e próxima etapa: `docs/roadmap.md`. A mais imediata: **filtro de esticamento** (ele notou que o funil
   só trazia ações esticadas) — proposta feita, aguardando o ok dele.
